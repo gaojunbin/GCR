@@ -1,3 +1,8 @@
+2026-10-07  Smarter Codex setup with cx_init
+
+cx_init now checks your API key for you and picks a model it can use, so Codex works on the first try.
+A new key takes effect on your next cx, and a few bugs are fixed. Run myupdate to get it.
+
 2026-10-02  Add Pi agent installation and endpoint setup
 
 Pi agent is now available in install_aicoding for installation, version checks and updates.
