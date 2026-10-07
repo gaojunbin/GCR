@@ -278,7 +278,7 @@ GCR基于oh-my-zsh实现，定制化了ohmyzsh的部分功能，包括终端显�
 |           |              |           dockeradd           |   加入用户到docker用户组   | 不需要 |                         需要root权限                         |
 |           |              |              cc               | 启动 Claude Code（YOLO 模式） |  可选  |                     未安装时询问并直接安装                     |
 |           |              |              cx               | 启动 Codex（跳过审批与沙箱） |  可选  |                                                              |
-|           |              |            cx_init            | 交互式生成 Codex 的接入端点与 API Key 配置 | 不需要 |             写入 ~/.codex/config.toml 与 auth.json             |
+|           |              |            cx_init            | 交互式生成 Codex 的接入端点与 API Key 配置 | 不需要 |             先请求 /models 校验端点与 Key，失败可重填且不写入；从可用 gpt 模型中随机选默认模型；写入 ~/.codex/config.toml 与 auth.json，并可重启 app-server daemon 使新 Key 生效             |
 |           |              |            pi_init            | Configure Pi with an OpenAI-compatible Base URL and API key | No | Discovers models via /models using Chat Completions; merges models.json, auth.json and settings.json in ~/.pi/agent (or PI_CODING_AGENT_DIR); preserves other providers and file symlinks |
 |           |              |            cursor             | 启动 Cursor CLI（YOLO 模式） |  可选  |                                                              |
 |           |              |            google             | 启动 Antigravity CLI（YOLO 模式） |  可选  |                                                              |

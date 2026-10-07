@@ -1249,18 +1249,54 @@ google(){ aicoding_launch antigravity --dangerously-skip-permissions "$@"; }
 grok(){ aicoding_launch grok --yolo "$@"; }
 
 # cx_init: write the Codex config for a custom OpenAI compatible endpoint. Only
-# the endpoint and the API key are asked, the rest is fixed. Files go to
-# ~/.codex (CODEX_HOME when set): config.toml and auth.json.
+# the endpoint and the API key are asked; they are checked against /models
+# before anything is written, and a random gpt model the key can use becomes
+# the default. Files go to ~/.codex (CODEX_HOME when set): config.toml and auth.json.
 cx_init(){
-    local dir=${CODEX_HOME:-$HOME/.codex} endpoint key
+    local dir=${CODEX_HOME:-$HOME/.codex} endpoint="https://ai.junbingao.com/v1" key="" model
     ui_heading "cx_init" "Codex endpoint and API key"
-
-    ui_ask "API endpoint" "https://ai.junbingao.com/v1"
-    endpoint=$UI_ANSWER
-    if [ -z "$endpoint" ]; then
-        ui_err "no endpoint given"
+    if ! command -v curl >/dev/null 2>&1; then
+        ui_err "curl is required to check the endpoint"
         return 1
     fi
+
+    until cx_ask_credentials && cx_list_gpt_models "$endpoint" <<< "Authorization: Bearer $key"; do
+        if ! ui_confirm "Enter the endpoint and API key again?"; then
+            ui_note "nothing changed"
+            ui_gap
+            return 1
+        fi
+    done
+    model=$(printf '%s\n' "$CX_MODELS" | awk -v seed="$RANDOM" 'BEGIN { srand(seed) } { pick[NR] = $0 } END { print pick[int(rand() * NR) + 1] }')
+
+    if [ -f "$dir/config.toml" ] || [ -f "$dir/auth.json" ]; then
+        if ! ui_confirm "Overwrite config.toml and auth.json in ${dir}?"; then
+            ui_note "nothing changed"
+            ui_gap
+            return 0
+        fi
+    fi
+
+    cx_write_config "$dir" "$endpoint" "$key" "$model"
+    ui_ok "wrote ${dir}/config.toml"
+    ui_ok "wrote ${dir}/auth.json"
+    ui_field "Default model" "$model"
+    cx_restart_daemon
+    ui_gap
+}
+
+# cx_ask_credentials: prompt for the endpoint and the API key into the
+# endpoint and key locals of cx_init; the last endpoint is offered again.
+cx_ask_credentials(){
+    ui_ask "API endpoint" "$endpoint"
+    endpoint=$(printf '%s' "$UI_ANSWER" | sed 's#/*$##')
+    case "$endpoint" in
+        http://?*|https://?*) ;;
+        *)
+            ui_err "the endpoint must start with http:// or https://"
+            return 1
+            ;;
+    esac
 
     printf '  %s%s%s %sAPI key%s %s(hidden)%s %s›%s ' "$UI_ACCENT" "$UI_G_POINTER" "$UI_RESET" "$UI_BOLD" "$UI_RESET" "$UI_MUTED" "$UI_RESET" "$UI_ACCENT" "$UI_RESET"
     IFS= read -rs key
@@ -1269,26 +1305,54 @@ cx_init(){
         ui_err "no API key given"
         return 1
     fi
+}
 
-    if [ -f "$dir/config.toml" ] || [ -f "$dir/auth.json" ]; then
-        if ! ui_confirm "Overwrite config.toml and auth.json in ${dir}?" n; then
-            ui_note "nothing changed"
-            ui_gap
-            return 0
-        fi
+# cx_list_gpt_models <endpoint>: ask <endpoint>/models with the Authorization
+# header read from stdin, so the key stays out of the process list. Sets
+# CX_MODELS to the model ids starting with gpt, one per line.
+cx_list_gpt_models(){
+    local url="$1/models" response code
+    CX_MODELS=""
+    ui_note "checking ${url}"
+    response=$(curl -sS --connect-timeout 10 --max-time 20 -H @- -w '\n%{http_code}' "$url" 2>/dev/null)
+    code=${response##*$'\n'}
+    case "$code" in
+        200) ;;
+        401|403)
+            ui_err "the API key was rejected (HTTP ${code})"
+            return 1
+            ;;
+        000|"")
+            ui_err "could not reach ${url}"
+            return 1
+            ;;
+        *)
+            ui_err "${url} answered HTTP ${code}"
+            return 1
+            ;;
+    esac
+
+    CX_MODELS=$(printf '%s\n' "${response%$'\n'*}" | grep -o '"id"[[:space:]]*:[[:space:]]*"gpt[^"]*"' | sed 's/.*"\(gpt[^"]*\)"$/\1/' | sort -u)
+    if [ -z "$CX_MODELS" ]; then
+        ui_err "no gpt models are available for this key"
+        return 1
     fi
+    ui_ok "found $(printf '%s\n' "$CX_MODELS" | wc -l | tr -d ' ') gpt models"
+}
 
+# cx_write_config <dir> <endpoint> <key> <model>
+cx_write_config(){
+    local dir=$1 endpoint key model
+    endpoint=$(printf '%s' "$2" | sed 's/[\\"]/\\&/g')
+    key=$(printf '%s' "$3" | sed 's/[\\"]/\\&/g')
+    model=$(printf '%s' "$4" | sed 's/[\\"]/\\&/g')
     mkdir -p "$dir"
-    endpoint=$(printf '%s' "$endpoint" | sed 's/[\\"]/\\&/g')
-    key=$(printf '%s' "$key" | sed 's/[\\"]/\\&/g')
     cat > "$dir/config.toml" <<TOML
-model = "gpt-5.6-sol"
+model = "${model}"
 
 model_provider = "JUNBINAI"
-model_reasoning_effort = "ultra"
-disable_response_storage = true
+model_reasoning_effort = "xhigh"
 personality = "pragmatic"
-preferred_auth_method = "apikey"
 approvals_reviewer = "user"
 approval_policy = "never"
 sandbox_mode = "danger-full-access"
@@ -1301,10 +1365,25 @@ requires_openai_auth = true
 TOML
     printf '{\n  "OPENAI_API_KEY": "%s"\n}\n' "$key" > "$dir/auth.json"
     chmod 600 "$dir/auth.json"
+}
 
-    ui_ok "wrote ${dir}/config.toml"
-    ui_ok "wrote ${dir}/auth.json"
-    ui_gap
+# cx_restart_daemon: the local app-server daemon reads config.toml and
+# auth.json only when it starts, and cx reuses it, so a rewritten key is
+# ignored until the daemon restarts. Nothing to do when it is not running.
+cx_restart_daemon(){
+    aicoding_bin codex || return 0
+    if ! "$AICODING_BIN" app-server daemon version 2>/dev/null | grep -q '"status":"running"'; then
+        return 0
+    fi
+    if ! ui_confirm "Restart the Codex daemon to load them? Open cx sessions are interrupted"; then
+        ui_note "run codex app-server daemon restart before the next cx"
+        return 0
+    fi
+    if "$AICODING_BIN" app-server daemon restart >/dev/null 2>&1; then
+        ui_ok "restarted the Codex app-server daemon"
+    else
+        ui_warn "daemon restart failed, run codex app-server daemon restart"
+    fi
 }
 
 # pi_init: configure an OpenAI-compatible endpoint using its advertised models.
