@@ -1,3 +1,8 @@
+2026-12-15  交互体验与工具安装器全面升级
+
+统一升级了 .ohmytool 全部安装命令的交互 UI 与安全校验，支持 docker compose v2 且不再污染当前目录；
+优化了 listen、condainit、gita、pipu、gitps、sz 等常用命令的交互体验，官网与使用手册同步全新改版。
+
 2026-10-07  Smarter Codex setup with cx_init
 
 cx_init now checks your API key for you and picks a model it can use, so Codex works on the first try.

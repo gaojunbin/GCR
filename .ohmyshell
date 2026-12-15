@@ -48,7 +48,11 @@ if [ -n "${ZSH_VERSION:-}" ];then
         ["mygit"]="Git tools"
     )
     shell_file=~/.zshrc
-    precmd () { echo -n "\x1b]1337;CurrentDir=$(pwd)\x07"; }
+    _gcr_report_cwd() { printf '\033]1337;CurrentDir=%s\007' "$PWD"; }
+    case " ${precmd_functions[*]} " in
+        *" _gcr_report_cwd "*) ;;
+        *) precmd_functions+=(_gcr_report_cwd) ;;
+    esac
 elif [ -n "${BASH_VERSION:-}" ];then
     shell_file=~/.bashrc
     export PS1="$PS1\[\e]1337;CurrentDir="'$(pwd)\a\]'
@@ -90,18 +94,29 @@ gcr_fetch() {
 # Download once into a private directory; auto-update reuses these same files.
 # No separate release manifest or publishing step is required.
 gcr_fetch_release() {
-    local directory=$1 file parent
+    local directory=$1 file parent verbose=0
+    if [ -t 1 ]; then
+        verbose=1
+    fi
     for file in "${GCR_UPDATE_FILES[@]}"; do
         parent=${file%/*}
         [ "$parent" != "$file" ] || parent=.
         command mkdir -p "$directory/$parent" || return 1
-        gcr_fetch "$GCR_UPDATE_BASE_URL/$file" "$directory/$file" || return 1
-        [ -s "$directory/$file" ] || return 1
+        [ "$verbose" = 1 ] && ui_step "Fetching ${file}"
+        if ! gcr_fetch "$GCR_UPDATE_BASE_URL/$file" "$directory/$file" || [ ! -s "$directory/$file" ]; then
+            [ "$verbose" = 1 ] && ui_step_err "${file} (download failed)"
+            return 1
+        fi
         case "$file" in
             .vimrc) ;;
-            *) command zsh -fn "$directory/$file" || return 1 ;;
+            *)
+                if ! command zsh -fn "$directory/$file" 2>/dev/null; then
+                    [ "$verbose" = 1 ] && ui_step_err "${file} (syntax check failed)"
+                    return 1
+                fi
+                ;;
         esac
-        ui_step_ok "$file"
+        [ "$verbose" = 1 ] && ui_step_ok "$file"
     done
 }
 
@@ -272,10 +287,11 @@ find_gcr_update() (
 myupdateplug() { :; }
 
 myupdate() {
+    local rc=0
     ui_heading "Updating GCR" "github.com/gaojunbin/GCR"
-    if ! (
+    (
         local gcr_work
-        gcr_acquire_update_lock || { ui_note "another GCR update is running; try again later"; exit 1; }
+        gcr_acquire_update_lock || exit 2
         trap 'command rm -rf "$GCR_CACHE_DIR/update.lock"; [ -z "${gcr_work:-}" ] || command rm -rf "$gcr_work"' EXIT
         trap 'exit 130' INT
         trap 'exit 143' TERM
@@ -288,8 +304,14 @@ myupdate() {
         command rm -f "$GCR_CACHE_DIR/available"
         gcr_record_check current
         gcr_cache_release_notes
-    ); then
+    ) || rc=$?
+    if [ "$rc" -eq 2 ]; then
+        ui_warn "another GCR update is running; try again later"
+        ui_gap
+        return 1
+    elif [ "$rc" -ne 0 ]; then
         ui_err "update failed; downloaded files were not applied, or replacements were rolled back"
+        ui_gap
         return 1
     fi
     ui_gap
@@ -312,7 +334,7 @@ gcr_startup_update() {
     [ "${GCR_UPDATE_SCHEDULED:-0}" != 1 ] || return 0
     GCR_UPDATE_SCHEDULED=1
     if [ -s "$GCR_CACHE_DIR/available" ]; then
-        printf '  GCR: a new version is available; run myupdate to upgrade.\n'
+        ui_info "GCR update available ${UI_G_ARROW} run ${UI_BOLD}myupdate${UI_RESET} to upgrade"
     fi
     gcr_check_due || return 0
     # Redirect every fd before launching: neither terminal output nor command
@@ -361,9 +383,10 @@ show_GCR_info(){
     ui_item "cursor" "Cursor CLI agent in YOLO mode" 16
     ui_item "google" "Antigravity CLI in bypass mode" 16
     ui_item "grok" "Grok Build in YOLO mode" 16
+    ui_item "pi" "Pi coding agent (install via install_aicoding)" 16
 
     ui_heading "AI Coding Setup" "configure a custom endpoint and API key"
-    ui_item "cx_init" "Configure Codex" 16
+    ui_item "cx_init" "Configure Codex endpoint, API key & default model" 16
     ui_item "pi_init" "Configure Pi and discover available models" 16
 
     ui_gap
@@ -404,19 +427,37 @@ if [ -f ~/.safe-rm ];then
     alias delf='/bin/rm -rf'
 
     empty_trash() {
-        ui_menu "empty_trash" "$trash_dir" \
-            "everything|Remove all files in the trash" \
-            "older than 30d|Remove files untouched for 30 days"
+        local trash_size trash_count
+        if [ ! -d "$trash_dir" ]; then
+            ui_note "trash directory does not exist: ${trash_dir}"
+            ui_gap
+            return 0
+        fi
+        trash_count=$(find "$trash_dir" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l | tr -d ' ')
+        if [ "$trash_count" -eq 0 ]; then
+            ui_ok "trash is already empty (${trash_dir})"
+            ui_gap
+            return 0
+        fi
+        trash_size=$(du -sh "$trash_dir" 2>/dev/null | awk '{print $1}')
+        ui_menu "empty_trash" "${trash_dir} (${trash_count} items, ${trash_size:-?})" \
+            "everything|Permanently remove all ${trash_count} item(s) in trash" \
+            "older than 30d|Remove files untouched for 30 days" || return 1
         case "$UI_CHOICE" in
             1)
+                if ! ui_confirm "Permanently delete all ${trash_count} item(s) (${trash_size:-?})?" n; then
+                    ui_note "trash left untouched"
+                    ui_gap
+                    return 0
+                fi
                 ui_step "clearing the trash"
-                /bin/rm -rf "$trash_dir"/*
+                find "$trash_dir" -mindepth 1 -maxdepth 1 -exec /bin/rm -rf {} + 2>/dev/null
                 ui_step_ok "trash cleared"
                 ;;
             2)
                 ui_step "clearing files older than 30 days"
-                find "$trash_dir" -type f -mtime +30 -exec /bin/rm -f {} \;
-                find "$trash_dir" -type d -empty -mtime +30 -exec rmdir {} \;
+                find "$trash_dir" -mindepth 1 -type f -mtime +30 -exec /bin/rm -f {} + 2>/dev/null
+                find "$trash_dir" -mindepth 1 -type d -empty -mtime +30 -exec rmdir {} + 2>/dev/null
                 ui_step_ok "files older than 30 days cleared"
                 ;;
         esac
@@ -428,15 +469,32 @@ else
 fi
 
 # rewite vim and code
-if [ -n "$SSH_CONNECTION" ]; then
+unalias code 2>/dev/null || true
+if [ -n "${SSH_CONNECTION:-}" ]; then
     # remote server
     # support discard-vim
     if [ -f ~/.rmate ];then
-        alias code='~/.rmate -p $RmatePort'
+        alias code='~/.rmate -p "${RmatePort:-52698}"'
     fi
-else
-    # open with vs code (local)
-    alias code='open -a "Visual Studio Code"'
+elif [ "$(uname -s)" = "Darwin" ]; then
+    # local macOS: use code CLI if installed; otherwise fall back to Devin, then VS Code
+    code() {
+        local bin
+        if [ -n "${ZSH_VERSION:-}" ]; then
+            bin=$(whence -p code 2>/dev/null || true)
+        else
+            bin=$(type -P code 2>/dev/null || true)
+        fi
+        if [ -n "$bin" ]; then
+            "$bin" "$@"
+        elif command -v devin >/dev/null 2>&1; then
+            devin "$@"
+        elif [ -d "/Applications/Devin.app" ] || [ -d "$HOME/Applications/Devin.app" ]; then
+            open -a "Devin" "$@"
+        else
+            open -a "Visual Studio Code" "$@"
+        fi
+    }
 fi
 
 ohmyshell(){
@@ -483,130 +541,332 @@ ohmyshell(){
 }
 
 # >>> mytool >>>
-# Funtion:
-# 1. jp - open jupyter lab
-# 2. listen - ssh port forwarding
-# 3. pathadd - add environment variable to PATH 
-# 4. condainit - set conda initial and add startup shell to bashrc/zshrc
-# 5. sz - view folder and file size
-# 6. listen_vpn - listen remote server vpn (Only support Local)
-# 7. download_googledrive - download file from google drive
+# Shared helpers for mytool & other interactive commands.
+_gcr_valid_port() {
+    case "${1:-}" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    [ "$1" -ge 1 ] && [ "$1" -le 65535 ]
+}
+
+_gcr_port_in_use() {
+    command -v lsof >/dev/null 2>&1 || return 1
+    lsof -i ":$1" -sTCP:LISTEN >/dev/null 2>&1
+}
+
+# _gcr_pick_ssh_host [title] -> GCR_SSH_HOST
+# Lists non-wildcard hosts from ~/.ssh/config (including HostName hints) in a
+# searchable menu, with a fallback to manual entry.
+_gcr_pick_ssh_host() {
+    local title="${1:-Select SSH host}" line host="" hostname="" hidden=0
+    local items=()
+    GCR_SSH_HOST=""
+
+    if [ -r "$HOME/.ssh/config" ]; then
+        while IFS= read -r line; do
+            case "$line" in
+                *[!$' \t']*) ;;
+                *) continue ;;
+            esac
+            if printf '%s\n' "$line" | grep -Eqi '^[[:space:]]*Host[[:space:]]+'; then
+                if [ -n "$host" ] && [ "$hidden" = 0 ]; then
+                    items+=("${host}|${hostname:-~/.ssh/config}")
+                fi
+                host=$(printf '%s\n' "$line" | awk '{print $2}')
+                case "$host" in
+                    *'*'*|*'?'*|*'!'*) host="" ;;
+                esac
+                hostname=""
+                hidden=0
+            elif [ -n "$host" ]; then
+                if printf '%s\n' "$line" | grep -Eqi '^[[:space:]]*HostName[[:space:]]+'; then
+                    hostname=$(printf '%s\n' "$line" | awk '{print $2}')
+                elif printf '%s\n' "$line" | grep -Eqi 'HideHost[[:space:]]+yes'; then
+                    hidden=1
+                fi
+            fi
+        done < "$HOME/.ssh/config"
+        if [ -n "$host" ] && [ "$hidden" = 0 ]; then
+            items+=("${host}|${hostname:-~/.ssh/config}")
+        fi
+    fi
+
+    if [ "${#items[@]}" -gt 0 ] && ui_interactive; then
+        items+=("custom|Enter a host or user@host manually")
+        ui_menu "$title" "from ~/.ssh/config" "${items[@]}" || return 1
+        if [ "$UI_CHOICE_NAME" != "custom" ]; then
+            GCR_SSH_HOST="$UI_CHOICE_NAME"
+            return 0
+        fi
+    fi
+
+    ui_ask "SSH host (alias or user@ip)" || return 1
+    GCR_SSH_HOST="$UI_ANSWER"
+    if [ -z "$GCR_SSH_HOST" ]; then
+        ui_err "no host given"
+        return 1
+    fi
+}
 
 # open jupyter notebook
 jp(){
-    local port
+    local port="${1:-}"
     ui_heading "jp" "start jupyter lab"
-    if [ -z "$JupyterPort" ]; then
-        ui_ask "Port" "8888"
+    if ! command -v jupyter >/dev/null 2>&1; then
+        ui_err "jupyter is not installed"
+        ui_note "run pipbase and select jupyterlab to install it"
+        ui_gap
+        return 1
+    fi
+    if [ -z "$port" ]; then
+        if [ -n "${JupyterPort:-}" ]; then
+            port="$JupyterPort"
+        else
+            ui_ask "Port" "8888" || return 1
+            port=$UI_ANSWER
+        fi
+    fi
+    if ! _gcr_valid_port "$port"; then
+        ui_err "invalid port: ${port} (expected 1-65535)"
+        ui_gap
+        return 1
+    fi
+    if _gcr_port_in_use "$port"; then
+        ui_warn "port ${port} appears to be in use"
+        ui_ask "Port (or press Enter to keep ${port})" "$port" || return 1
         port=$UI_ANSWER
-    else
-        port=$JupyterPort
+        if ! _gcr_valid_port "$port"; then
+            ui_err "invalid port: ${port}"
+            ui_gap
+            return 1
+        fi
     fi
     ui_command "jupyter lab --port ${port} --no-browser"
+    ui_note "local access: http://localhost:${port}"
     ui_gap
-    jupyter lab --port ${port} --no-browser
+    jupyter lab --port "$port" --no-browser
 }
 
-# ssh -NL
+# ssh -NL / -NR / -ND
 listen(){
-    local host rport lport
+    local host rport lport mode
     ui_menu "listen" "ssh port forwarding" \
-        "local -L|A local port listens to a remote port" \
-        "remote -R|A remote port listens to a local port" \
-        "dynamic -D|A socks5 proxy through the remote host"
+        "local -L|Forward a remote port to localhost" \
+        "remote -R|Expose a local port on the remote host" \
+        "dynamic -D|Start a local SOCKS5 proxy via remote host" || return 1
+    mode=$UI_CHOICE
 
-    case "$UI_CHOICE" in
+    _gcr_pick_ssh_host "listen" || return 1
+    host=$GCR_SSH_HOST
+
+    case "$mode" in
         1)
-            ui_note "known hosts: $(awk '/^[[:space:]]*Host[[:space:]]/ { printf "%s ", $2 }' ~/.ssh/config 2>/dev/null)"
-            ui_ask "Host"
-            host=$UI_ANSWER
-            ui_ask "Remote port"
+            ui_ask "Remote port" || return 1
             rport=$UI_ANSWER
-            ui_ask "Local port" "$rport"
+            if ! _gcr_valid_port "$rport"; then
+                ui_err "invalid remote port: ${rport}"
+                ui_gap
+                return 1
+            fi
+            ui_ask "Local port" "$rport" || return 1
             lport=$UI_ANSWER
+            if ! _gcr_valid_port "$lport"; then
+                ui_err "invalid local port: ${lport}"
+                ui_gap
+                return 1
+            fi
+            ui_gap
+            ui_card "Local Forwarding (-L)" "$host" \
+                "Remote  localhost:${rport}" \
+                "Local   http://localhost:${lport}" \
+                "Stop    Ctrl-C"
             ui_gap
             ui_command "ssh -L localhost:${lport}:localhost:${rport} ${host} -N"
-            ui_note "running at http://localhost:${lport}"
             ui_gap
-            ssh -L localhost:${lport}:localhost:${rport} ${host} -N
+            ssh -L "localhost:${lport}:localhost:${rport}" "$host" -N
             ;;
         2)
-            ui_ask "Host"
-            host=$UI_ANSWER
-            ui_ask "Local port"
+            ui_ask "Local port" || return 1
             lport=$UI_ANSWER
-            ui_ask "Remote port" "$lport"
+            if ! _gcr_valid_port "$lport"; then
+                ui_err "invalid local port: ${lport}"
+                ui_gap
+                return 1
+            fi
+            ui_ask "Remote port" "$lport" || return 1
             rport=$UI_ANSWER
+            if ! _gcr_valid_port "$rport"; then
+                ui_err "invalid remote port: ${rport}"
+                ui_gap
+                return 1
+            fi
+            ui_gap
+            ui_card "Remote Forwarding (-R)" "$host" \
+                "Local   localhost:${lport}" \
+                "Remote  localhost:${rport}" \
+                "Stop    Ctrl-C"
             ui_gap
             ui_command "ssh -R localhost:${rport}:localhost:${lport} ${host} -N"
             ui_gap
-            ssh -R localhost:${rport}:localhost:${lport} ${host} -N
+            ssh -R "localhost:${rport}:localhost:${lport}" "$host" -N
             ;;
         3)
-            ui_ask "Host"
-            host=$UI_ANSWER
-            ui_ask "Local port"
+            ui_ask "Local SOCKS5 port" "1080" || return 1
             lport=$UI_ANSWER
+            if ! _gcr_valid_port "$lport"; then
+                ui_err "invalid port: ${lport}"
+                ui_gap
+                return 1
+            fi
+            ui_gap
+            ui_card "SOCKS5 Proxy (-D)" "$host" \
+                "Proxy   socks5://127.0.0.1:${lport}" \
+                "Stop    Ctrl-C"
             ui_gap
             ui_command "ssh -D ${lport} ${host} -N"
             ui_gap
-            ssh -D ${lport} ${host} -N
+            ssh -D "$lport" "$host" -N
             ;;
     esac
 }
 
 # add environment variable to PATH
 pathadd(){
-    local pth
+    local pth="${1:-}" rc=0
     ui_heading "pathadd" "add a directory to PATH"
-    ui_ask "Directory"
-    pth=$UI_ANSWER
+    if [ -z "$pth" ]; then
+        ui_ask "Directory" "$PWD" || return 1
+        pth=$UI_ANSWER
+    fi
     if [ -z "$pth" ]; then
         ui_err "no directory given"
+        ui_gap
         return 1
     fi
+    case "$pth" in
+        "~") pth="$HOME" ;;
+        "~/"*) pth="$HOME/${pth#~/}" ;;
+    esac
+    if [ ! -d "$pth" ]; then
+        ui_warn "directory does not exist: ${pth}"
+        ui_confirm "Add it anyway?" n || return 0
+    fi
 
-    if ui_confirm "Add it to ${shell_file} permanently?"; then
-        echo '# >>> [Added by .ohmyshell] Add PATH to env >>>' >> ${shell_file}
-        echo "export PATH=${pth}:"'$PATH' >> ${shell_file}
-        echo '# <<< [Added by .ohmyshell] Add PATH to env end <<<' >> ${shell_file}
-        ui_ok "added to ${shell_file}"
-    else
-        export PATH=${pth}:$PATH
-        ui_ok "added to PATH for this session"
+    case ":$PATH:" in
+        *":${pth}:"*)
+            ui_note "already in current PATH: ${pth}"
+            ;;
+        *)
+            export PATH="${pth}:$PATH"
+            ui_ok "added to PATH for this session"
+            ;;
+    esac
+
+    ui_confirm "Persist it in ${shell_file}?" || rc=$?
+    if [ "$rc" -eq 0 ]; then
+        if grep -Fq "export PATH=\"${pth}:\$PATH\"" "${shell_file}" 2>/dev/null || \
+           grep -Fq "export PATH=${pth}:\$PATH" "${shell_file}" 2>/dev/null; then
+            ui_note "already present in ${shell_file}"
+        else
+            {
+                printf '\n# >>> [Added by .ohmyshell] Add PATH to env >>>\n'
+                printf 'export PATH="%s:$PATH"\n' "$pth"
+                printf '# <<< [Added by .ohmyshell] Add PATH to env end <<<\n'
+            } >> "${shell_file}"
+            ui_ok "saved to ${shell_file}"
+        fi
     fi
     ui_gap
 }
 
 # Set conda initial and add startup shell to bashrc/zshrc.
 condainit(){
-    local pth cpth
+    local pth="${1:-}" cpth cand
+    local found=()
     ui_heading "condainit" "add the conda hook to your shell profile"
-    ui_ask "Anaconda path" "/usr/local/anaconda3"
-    pth=$UI_ANSWER
-    cpth=${pth}/etc/profile.d/conda.sh
+
+    if [ -z "$pth" ]; then
+        for cand in \
+            "$HOME/miniconda3" \
+            "$HOME/anaconda3" \
+            "$HOME/miniforge3" \
+            "$HOME/mambaforge" \
+            "/opt/homebrew/Caskroom/miniconda/base" \
+            "/opt/homebrew/anaconda3" \
+            "/opt/conda" \
+            "/usr/local/anaconda3"; do
+            if [ -f "${cand}/etc/profile.d/conda.sh" ]; then
+                found+=("${cand}|detected conda.sh")
+            fi
+        done
+
+        if [ "${#found[@]}" -gt 0 ] && ui_interactive; then
+            found+=("custom|Enter a conda installation path manually")
+            ui_menu "condainit" "detected conda installations" "${found[@]}" || return 1
+            if [ "$UI_CHOICE_NAME" != "custom" ]; then
+                pth="$UI_CHOICE_NAME"
+            fi
+        fi
+        if [ -z "$pth" ]; then
+            ui_ask "Conda root path" "/usr/local/anaconda3" || return 1
+            pth=$UI_ANSWER
+        fi
+    fi
+    case "$pth" in
+        "~") pth="$HOME" ;;
+        "~/"*) pth="$HOME/${pth#~/}" ;;
+    esac
+    pth="${pth%/}"
+    cpth="${pth}/etc/profile.d/conda.sh"
 
     if [ ! -f "$cpth" ]; then
         ui_warn "${cpth} does not exist"
     fi
 
     if ui_confirm "Add source ${cpth} to ${shell_file}?"; then
-        echo '# >>> [Added by .ohmyshell] Conda initial >>>' >> ${shell_file}
-        echo "source ${cpth}" >> ${shell_file}
-        echo '# <<< [Added by .ohmyshell] Conda initial end <<<' >> ${shell_file}
-        ui_ok "added to ${shell_file}"
+        if grep -Fq "source \"${cpth}\"" "${shell_file}" 2>/dev/null || \
+           grep -Fq "source ${cpth}" "${shell_file}" 2>/dev/null; then
+            ui_note "already configured in ${shell_file}"
+        else
+            {
+                printf '\n# >>> [Added by .ohmyshell] Conda initial >>>\n'
+                printf 'source "%s"\n' "$cpth"
+                printf '# <<< [Added by .ohmyshell] Conda initial end <<<\n'
+            } >> "${shell_file}"
+            ui_ok "added to ${shell_file}"
+        fi
+        if [ -f "$cpth" ]; then
+            source "$cpth"
+            ui_ok "conda loaded in current shell"
+        fi
     fi
     ui_gap
 }
 
 # view folder and file size
-# TODO: add some param such like sz $1 $2
+# Direct usage: sz <path> [depth]  |  Interactive: sz
 sz(){
-    local target depth
+    local target depth c_all c_dir c_file c_link
+    if [ $# -ge 1 ]; then
+        target="$1"
+        depth="${2:-1}"
+        if [ "$(uname -s)" = Darwin ]; then
+            ui_command "du -h -d ${depth} ${target}"
+            ui_gap
+            du -h -d "$depth" "$target"
+        else
+            ui_command "du -h --max-depth=${depth} ${target}"
+            ui_gap
+            du -h "--max-depth=${depth}" "$target"
+        fi
+        ui_gap
+        return
+    fi
+
     ui_menu "sz" "look at disk, folder and file usage" \
         "disks|Usage of every mounted disk" \
-        "size|Size of a folder or file" \
-        "count|Number of entries in a folder"
+        "size|Size of a folder or file (sorted)" \
+        "count|Accurate file & folder counts in a directory" || return 1
 
     case "$UI_CHOICE" in
         1)
@@ -615,35 +875,65 @@ sz(){
             df -h
             ;;
         2)
-            ui_ask "Folder or file" "*"
+            ui_ask "Folder or file (* for current items)" "*" || return 1
             target=$UI_ANSWER
-            ui_ask "Max depth" "0"
+            ui_ask "Max depth" "0" || return 1
             depth=$UI_ANSWER
+            case "$depth" in
+                ''|*[!0-9]*)
+                    ui_err "invalid depth: ${depth}"
+                    ui_gap
+                    return 1
+                    ;;
+            esac
             ui_gap
-            if [ "$(uname -s)" = Darwin ]; then
-                ui_command "du -h -d ${depth} ${target}"
-                ui_gap
-                du -h -d ${depth} ${target}
+            if [ "$target" = "*" ]; then
+                if [ "$(uname -s)" = Darwin ]; then
+                    ui_command "du -sh * | sort -h"
+                    ui_gap
+                    if [ -n "${ZSH_VERSION:-}" ]; then setopt localoptions nullglob; fi
+                    du -h -d "$depth" ./* 2>/dev/null | sort -h 2>/dev/null || du -h -d "$depth" ./* 2>/dev/null
+                else
+                    ui_command "du -h --max-depth=${depth} ./* | sort -h"
+                    ui_gap
+                    if [ -n "${ZSH_VERSION:-}" ]; then setopt localoptions nullglob; fi
+                    du -h "--max-depth=${depth}" ./* 2>/dev/null | sort -h 2>/dev/null || du -h "--max-depth=${depth}" ./* 2>/dev/null
+                fi
             else
-                ui_command "du -h --max-depth=${depth} ${target}"
-                ui_gap
-                du -h --max-depth=${depth} ${target}
+                if [ ! -e "$target" ]; then
+                    ui_err "${target} does not exist"
+                    ui_gap
+                    return 1
+                fi
+                if [ "$(uname -s)" = Darwin ]; then
+                    ui_command "du -h -d ${depth} \"${target}\""
+                    ui_gap
+                    du -h -d "$depth" "$target" | sort -h 2>/dev/null || du -h -d "$depth" "$target"
+                else
+                    ui_command "du -h --max-depth=${depth} \"${target}\""
+                    ui_gap
+                    du -h "--max-depth=${depth}" "$target" | sort -h 2>/dev/null || du -h "--max-depth=${depth}" "$target"
+                fi
             fi
             ;;
         3)
-            ui_ask "Folder" "."
+            ui_ask "Folder" "." || return 1
             target=$UI_ANSWER
-            ui_menu "count" "$target" \
-                "all|Every entry" \
-                "directories|Directories only" \
-                "files|Regular files only" \
-                "links|Symlinks only"
-            case "$UI_CHOICE" in
-                1) ui_command "ls -l ${target} | grep -c ^" ; ls -l ${target} | grep -c ^ ;;
-                2) ui_command "ls -l ${target} | grep -c ^d" ; ls -l ${target} | grep -c ^d ;;
-                3) ui_command "ls -l ${target} | grep -c ^-" ; ls -l ${target} | grep -c ^- ;;
-                4) ui_command "ls -l ${target} | grep -c ^l" ; ls -l ${target} | grep -c ^l ;;
-            esac
+            if [ ! -d "$target" ]; then
+                ui_err "${target} is not a directory"
+                ui_gap
+                return 1
+            fi
+            c_all=$(find "$target" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l | tr -d ' ')
+            c_dir=$(find "$target" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l | tr -d ' ')
+            c_file=$(find "$target" -mindepth 1 -maxdepth 1 -type f 2>/dev/null | wc -l | tr -d ' ')
+            c_link=$(find "$target" -mindepth 1 -maxdepth 1 -type l 2>/dev/null | wc -l | tr -d ' ')
+            ui_gap
+            ui_card "Directory Count" "$target" \
+                "Total        ${c_all}" \
+                "Directories  ${c_dir}" \
+                "Files        ${c_file}" \
+                "Symlinks     ${c_link}"
             ;;
     esac
     ui_gap
@@ -651,48 +941,93 @@ sz(){
 
 # listen remote server vpn (Only support Local)
 listen_vpn(){
-    local host lport
+    local host="${1:-}" lport="${2:-}"
     ui_heading "listen_vpn" "forward a remote clash dashboard, local only"
-    ui_ask "Host"
-    host=$UI_ANSWER
-    ui_ask "Local port" "9090"
-    lport=$UI_ANSWER
-
-    ui_gap
-    ui_command "ssh -NL localhost:${lport}:localhost:9090 ${host}"
-    ui_field "Dashboard" "http://clash.razord.top"
-    ui_field "Host" "127.0.0.1"
-    ui_field "Port" "$lport"
-    ui_field "HTTP" "7890"
-    ui_field "Socks5" "7891"
-    ui_gap
-    ssh -NL localhost:${lport}:localhost:9090 ${host}
-}
-
-# download file from google drive
-download_googledrive(){
-    local fileid
-    ui_heading "download_gd" "download from google drive with gdown"
-    ui_ask "File or folder id"
-    fileid=$UI_ANSWER
-    if [ -z "$fileid" ]; then
-        ui_err "no id given"
+    if [ -z "$host" ]; then
+        _gcr_pick_ssh_host "listen_vpn" || return 1
+        host=$GCR_SSH_HOST
+    fi
+    if [ -z "$lport" ]; then
+        ui_ask "Local port" "9090" || return 1
+        lport=$UI_ANSWER
+    fi
+    if ! _gcr_valid_port "$lport"; then
+        ui_err "invalid port: ${lport}"
+        ui_gap
         return 1
     fi
 
     ui_gap
-    if ui_confirm "Is it a folder?" n; then
-        ui_command "gdown --folder ${fileid}"
-        gdown --folder ${fileid}
+    ui_card "Clash Dashboard Tunnel" "$host" \
+        "Dashboard  http://clash.razord.top" \
+        "Host       127.0.0.1" \
+        "Port       ${lport}" \
+        "HTTP       7890   Socks5  7891"
+    ui_gap
+    ui_command "ssh -NL localhost:${lport}:localhost:9090 ${host}"
+    ui_gap
+    ssh -NL "localhost:${lport}:localhost:9090" "$host"
+}
+
+# download file from google drive
+download_googledrive(){
+    local fileid="${1:-}" is_folder=0 is_url=0
+    ui_heading "download_gd" "download from Google Drive with gdown"
+    if ! command -v gdown >/dev/null 2>&1; then
+        ui_err "gdown is not installed"
+        ui_note "run pipbase and select gdown (or pip install gdown)"
+        ui_gap
+        return 1
+    fi
+    if [ -z "$fileid" ]; then
+        ui_ask "Google Drive URL or file/folder ID" || return 1
+        fileid=$UI_ANSWER
+    fi
+    if [ -z "$fileid" ]; then
+        ui_err "no URL or ID given"
+        ui_gap
+        return 1
+    fi
+
+    case "$fileid" in
+        *drive.google.com/drive/folders/*|*drive.google.com/drive/u/*/folders/*)
+            is_folder=1
+            is_url=1
+            ;;
+        http://*|https://*)
+            is_url=1
+            ;;
+        *)
+            ui_menu "download_gd" "choose download type" \
+                "file|Single Google Drive file" \
+                "folder|Google Drive folder" || return 1
+            [ "$UI_CHOICE" = 2 ] && is_folder=1
+            ;;
+    esac
+
+    ui_gap
+    if [ "$is_folder" = 1 ]; then
+        ui_command "gdown --folder \"${fileid}\""
+        gdown --folder "$fileid"
+    elif [ "$is_url" = 1 ]; then
+        ui_command "gdown --fuzzy \"${fileid}\""
+        gdown --fuzzy "$fileid"
     else
-        ui_command "gdown ${fileid}"
-        gdown ${fileid}
+        ui_command "gdown \"${fileid}\""
+        gdown "$fileid"
     fi
 }
 
 # test vps
 vpstest(){
     ui_heading "vpstest" "benchmark this machine with NodeBench"
+    if ! command -v curl >/dev/null 2>&1; then
+        ui_err "curl is required to run NodeBench"
+        ui_gap
+        return 1
+    fi
+    ui_command "bash <(curl -sL https://raw.githubusercontent.com/LloydAsp/NodeBench/main/NodeBench.sh)"
+    ui_gap
     bash <(curl -sL https://raw.githubusercontent.com/LloydAsp/NodeBench/main/NodeBench.sh)
 }
 
@@ -736,29 +1071,53 @@ mytool(){
 # 4. pipi - pip install
 # 5. pipu - pip uninstall
 
+_gcr_need_pip() {
+    if ! command -v pip >/dev/null 2>&1; then
+        ui_err "pip is not installed or not in PATH"
+        ui_note "activate a Python/conda environment first (run env or condainit)"
+        ui_gap
+        return 1
+    fi
+}
+
 # modify pip source
 pipset(){
-    local index
-    ui_menu "pipset" "choose a pip index" \
-        "tsinghua|pypi.tuna.tsinghua.edu.cn" \
-        "aliyun|mirrors.aliyun.com" \
-        "tencent|mirrors.cloud.tencent.com"
+    local index current
+    _gcr_need_pip || return 1
+    current=$(pip config get global.index-url 2>/dev/null || true)
+    ui_menu "pipset" "${current:+current: ${current}}" \
+        "tsinghua|https://pypi.tuna.tsinghua.edu.cn/simple" \
+        "aliyun|https://mirrors.aliyun.com/pypi/simple/" \
+        "tencent|https://mirrors.cloud.tencent.com/pypi/simple" \
+        "ustc|https://pypi.mirrors.ustc.edu.cn/simple" \
+        "official|Reset to default PyPI (unset mirror)" || return 1
 
     case "$UI_CHOICE" in
-        1) index=https://pypi.tuna.tsinghua.edu.cn/simple ;;
-        2) index=https://mirrors.aliyun.com/pypi/simple/ ;;
-        3) index=http://mirrors.cloud.tencent.com/pypi/simple ;;
+        1) index="https://pypi.tuna.tsinghua.edu.cn/simple" ;;
+        2) index="https://mirrors.aliyun.com/pypi/simple/" ;;
+        3) index="https://mirrors.cloud.tencent.com/pypi/simple" ;;
+        4) index="https://pypi.mirrors.ustc.edu.cn/simple" ;;
+        5)
+            ui_command "pip config unset global.index-url"
+            pip config unset global.index-url 2>/dev/null || true
+            ui_ok "reset pip index to official PyPI"
+            ui_gap
+            return 0
+            ;;
         *) return 0 ;;
     esac
 
     ui_command "pip config set global.index-url ${index}"
-    pip config set global.index-url ${index}
+    if pip config set global.index-url "$index"; then
+        ui_ok "pip index set to ${index}"
+    fi
     ui_gap
 }
 
 # pip install some base module
 pipbase(){
-    local pkg i=0
+    local pkg i=0 ok=0 failed=0
+    _gcr_need_pip || return 1
     ui_choose "pipbase" "install the packages GCR leans on" \
         "pygments|Syntax highlighting, used by pcat" \
         "gpustat|GPU status, used by gpu" \
@@ -767,51 +1126,142 @@ pipbase(){
         "woaigpu|GPU watcher" \
         "gdown|Google Drive downloads, used by download_gd" \
         "shell-gpt|ChatGPT in the terminal" || return 1
+    if [ "$UI_PICK_COUNT" -eq 0 ]; then
+        return 0
+    fi
     for pkg in pygments gpustat jupyterlab tensorboard woaigpu gdown shell-gpt; do
         i=$((i + 1))
         ui_picked "$i" || continue
         ui_command "pip install ${pkg}"
-        pip install "${pkg}"
+        if pip install "$pkg"; then
+            ok=$((ok + 1))
+        else
+            failed=$((failed + 1))
+        fi
         ui_gap
     done
+    if [ "$failed" -eq 0 ]; then
+        ui_ok "installed ${ok} package(s)"
+    else
+        ui_warn "installed ${ok} package(s), ${failed} failed"
+    fi
+    ui_gap
 }
 
 # pip list and pip show
 pipl(){
-    if [ "${1}" = "" ]; then
+    _gcr_need_pip || return 1
+    if [ -z "${1:-}" ]; then
         ui_command "pip list"
         ui_gap
         pip list
     else
-        ui_command "pip show ${1}"
+        ui_command "pip show $*"
         ui_gap
-        pip show ${1}
+        pip show "$@"
     fi
 }
 
 # pip install
 pipi(){
-    if [ "${1}" = "" ]; then
-        if ui_confirm "pip install -r req*.txt?"; then
-            pip install -r req*.txt
-        fi
-    else
-        ui_command "pip install $@"
+    local req_files=() f target_req="" req_items=()
+    _gcr_need_pip || return 1
+    if [ $# -gt 0 ]; then
+        ui_command "pip install $*"
         ui_gap
         pip install "$@"
+        return
     fi
+
+    if [ -n "${ZSH_VERSION:-}" ]; then
+        setopt localoptions nullglob
+    fi
+    for f in req*.txt requirements*.txt; do
+        [ -f "$f" ] || continue
+        case " ${req_files[*]} " in
+            *" $f "*) ;;
+            *) req_files+=("$f") ;;
+        esac
+    done
+
+    if [ "${#req_files[@]}" -eq 1 ]; then
+        for target_req in "${req_files[@]}"; do break; done
+        if ui_confirm "Install from ${target_req}?"; then
+            ui_command "pip install -r ${target_req}"
+            ui_gap
+            pip install -r "$target_req"
+            return
+        fi
+    elif [ "${#req_files[@]}" -gt 1 ]; then
+        for f in "${req_files[@]}"; do
+            req_items+=("${f}|requirements file")
+        done
+        req_items+=("custom|Enter package name(s) manually")
+        ui_menu "pipi" "choose a requirements file or enter packages" "${req_items[@]}" || return 1
+        if [ "$UI_CHOICE_NAME" != "custom" ]; then
+            ui_command "pip install -r ${UI_CHOICE_NAME}"
+            ui_gap
+            pip install -r "$UI_CHOICE_NAME"
+            return
+        fi
+    fi
+
+    ui_ask "Package(s) to install" || return 1
+    if [ -z "$UI_ANSWER" ]; then
+        ui_note "nothing to install"
+        ui_gap
+        return 0
+    fi
+    ui_command "pip install ${UI_ANSWER}"
+    ui_gap
+    if [ -n "${ZSH_VERSION:-}" ]; then
+        setopt localoptions shwordsplit
+    fi
+    pip install $UI_ANSWER
 }
 
 # pip uninstall
 pipu(){
-    if [ "${1}" = "" ]; then
-        pipl
-        ui_ask "Package to uninstall"
-        if [ -n "$UI_ANSWER" ]; then
-            pip uninstall ${UI_ANSWER}
+    local line pkg ver items=() selected=()
+    _gcr_need_pip || return 1
+    if [ $# -gt 0 ]; then
+        ui_command "pip uninstall $*"
+        ui_gap
+        pip uninstall "$@"
+        return
+    fi
+
+    if ui_interactive; then
+        ui_spin_start "Loading installed packages"
+        while IFS= read -r line; do
+            pkg=$(printf '%s\n' "$line" | awk '{print $1}')
+            ver=$(printf '%s\n' "$line" | awk '{print $2}')
+            [ -n "$pkg" ] || continue
+            items+=("${pkg}|${ver}")
+        done <<< "$(pip list --format=columns 2>/dev/null | tail -n +3)"
+        ui_spin_stop clear
+
+        if [ "${#items[@]}" -eq 0 ]; then
+            ui_warn "no installed packages found"
+            ui_gap
+            return 0
         fi
+        ui_choose "pipu" "select packages to uninstall (/ to search)" "${items[@]}" || return 1
+        if [ "$UI_PICK_COUNT" -eq 0 ]; then
+            return 0
+        fi
+        if [ -n "${ZSH_VERSION:-}" ]; then
+            setopt localoptions shwordsplit
+        fi
+        ui_command "pip uninstall ${UI_PICK_NAMES}"
+        ui_gap
+        pip uninstall $UI_PICK_NAMES
     else
-       pip uninstall "$@"
+        pipl
+        ui_ask "Package to uninstall" || return 1
+        if [ -n "$UI_ANSWER" ]; then
+            pip uninstall $UI_ANSWER
+        fi
     fi
 }
 
@@ -849,10 +1299,16 @@ mypip(){
 # 4. denv - Delete an installed environment
 
 # conda_envs -> CONDA_ENVS, one name|location entry per environment, the
-# active one marked. Returns 1 when conda has nothing to list.
+# active one marked. Returns 1 when conda is missing or has nothing to list.
 conda_envs() {
     local line name location
     CONDA_ENVS=()
+    if ! command -v conda >/dev/null 2>&1; then
+        ui_err "conda is not available"
+        ui_note "run condainit to initialize conda in your shell"
+        ui_gap
+        return 1
+    fi
     while IFS= read -r line; do
         case "$line" in
             ''|'#'*) continue ;;
@@ -871,6 +1327,7 @@ conda_envs() {
     done <<< "$(conda env list 2>/dev/null | tail -n +3)"
     if [ "${#CONDA_ENVS[@]}" -eq 0 ]; then
         ui_warn "no conda environments found"
+        ui_gap
         return 1
     fi
 }
@@ -878,8 +1335,10 @@ conda_envs() {
 # conda activate
 env() {
     local count
-    if [ -n "$1" ]; then
-        conda activate "$1"
+    if [ -n "${1:-}" ]; then
+        if conda activate "$1"; then
+            ui_ok "activated ${1}"
+        fi
         return
     fi
     conda_envs || return 1
@@ -889,11 +1348,11 @@ env() {
         "deactivate|Leave the current environment" || return 1
 
     if [ "$UI_CHOICE" = "$count" ]; then
-        conda deactivate
-        ui_ok "environment deactivated"
+        conda deactivate && ui_ok "environment deactivated"
     else
-        conda activate "$UI_CHOICE_NAME"
-        ui_ok "activated ${UI_CHOICE_NAME}"
+        if conda activate "$UI_CHOICE_NAME"; then
+            ui_ok "activated ${UI_CHOICE_NAME}"
+        fi
     fi
     ui_gap
 }
@@ -903,19 +1362,27 @@ alias lenv='conda info -e'
 
 # create conda env
 cenv(){
-    local name from py
+    local name="${1:-}" from="" py
     ui_heading "cenv" "create a conda environment"
-    ui_ask "Name"
-    name=$UI_ANSWER
+    if ! command -v conda >/dev/null 2>&1; then
+        ui_err "conda is not available"
+        ui_note "run condainit to initialize conda in your shell"
+        ui_gap
+        return 1
+    fi
+    if [ -z "$name" ]; then
+        ui_ask "Environment name" || return 1
+        name=$UI_ANSWER
+    fi
     if [ -z "$name" ]; then
         ui_err "no name given"
+        ui_gap
         return 1
     fi
 
-    from=""
-    if conda_envs; then
+    if conda_envs >/dev/null 2>&1; then
         ui_menu "cenv" "start from" \
-            "fresh|A new environment with its own python" \
+            "fresh|A new environment with its own Python" \
             "${CONDA_ENVS[@]}" || return 1
         if [ "$UI_CHOICE" -gt 1 ]; then
             from=$UI_CHOICE_NAME
@@ -925,18 +1392,36 @@ cenv(){
     if [ -n "$from" ]; then
         ui_command "conda create --name ${name} --clone ${from}"
         ui_gap
-        conda create --name ${name} --clone ${from}
+        if conda create --name "$name" --clone "$from"; then
+            ui_gap
+            ui_ok "cloned ${from} into ${name}"
+            if ui_confirm "Activate ${name} now?"; then
+                conda activate "$name"
+            fi
+        fi
+        ui_gap
         return
     fi
 
-    ui_ask "Python version" "3.7"
+    ui_ask "Python version" "3.11" || return 1
     py=$UI_ANSWER
     ui_gap
     ui_command "conda create --name ${name} python=${py} ipykernel -y"
     ui_gap
-    conda create --name ${name} python=${py} ipykernel -y
-    ui_command "python -m ipykernel install --user --name ${name}"
-    python -m ipykernel install --user --name ${name}
+    if ! conda create --name "$name" "python=${py}" ipykernel -y; then
+        ui_err "failed to create environment ${name}"
+        ui_gap
+        return 1
+    fi
+    ui_command "conda run -n ${name} python -m ipykernel install --user --name ${name}"
+    conda run -n "$name" python -m ipykernel install --user --name "$name" 2>/dev/null || \
+        ui_warn "skipped ipykernel registration"
+    ui_gap
+    ui_ok "created environment ${name} (Python ${py})"
+    if ui_confirm "Activate ${name} now?"; then
+        conda activate "$name"
+    fi
+    ui_gap
 }
 
 # delete conda env
@@ -946,14 +1431,22 @@ denv(){
     ui_menu "denv" "delete a conda environment" "${CONDA_ENVS[@]}" || return 1
     name=$UI_CHOICE_NAME
 
+    if [ "$name" = "base" ]; then
+        ui_err "refusing to delete the base conda environment"
+        ui_gap
+        return 1
+    fi
+
     if ui_confirm "Delete ${name} and everything in it?" n; then
         ui_command "conda remove -n ${name} --all"
         ui_gap
-        conda remove -n ${name} --all
+        if conda remove -n "$name" --all; then
+            ui_ok "deleted ${name}"
+        fi
     else
         ui_note "${name} was left alone"
-        ui_gap
     fi
+    ui_gap
 }
 
 # Integrate all conda commands
@@ -992,9 +1485,18 @@ alias gpu='gpustat -i 0.2 -p'
 alias nvidia='watch -n 0.2 nvidia-smi'
 alias gpus='echo "CUDA_VISIBLE_DEVICES"'
 
-# View pids for all gpus 
+# View pids for all gpus
 pid(){
-    if ui_confirm "Use sudo?" n; then
+    local rc=0
+    if ! command -v fuser >/dev/null 2>&1; then
+        ui_err "fuser is not installed on this system"
+        ui_gap
+        return 1
+    fi
+    ui_confirm "Use sudo?" n || rc=$?
+    if [ "$rc" -eq 130 ]; then
+        return 130
+    elif [ "$rc" -eq 0 ]; then
         ui_command "sudo fuser -v /dev/nvidia*"
         ui_gap
         sudo fuser -v /dev/nvidia*
@@ -1016,8 +1518,23 @@ mygpu(){
             "gpus|Show CUDA_VISIBLE_DEVICES" || return 1
         footprint=$UI_MENU_FOOTPRINT
         case "$UI_CHOICE" in
-            1) gpu ;;
-            2) nvidia ;;
+            1)
+                if ! command -v gpustat >/dev/null 2>&1; then
+                    ui_err "gpustat is not installed"
+                    ui_note "run pipbase and select gpustat"
+                    ui_gap
+                else
+                    gpu
+                fi
+                ;;
+            2)
+                if ! command -v nvidia-smi >/dev/null 2>&1; then
+                    ui_err "nvidia-smi not found on this machine"
+                    ui_gap
+                else
+                    nvidia
+                fi
+                ;;
             3) pid ;;
             4) gpus ;;
         esac
@@ -1031,74 +1548,106 @@ mygpu(){
 
 # >>> mypermission >>>
 # Function:
-# 1. mychmod - modify directory permissions levels
-# 2. mychown - modify directory owners
-# 3. passwd - change passwards
+# 1. mychmod - modify file/directory permissions
+# 2. mychown - modify file/directory owners
+# 3. passwd - change passwords
 
 # chmod
 mychmod(){
-    local dir mode
-    ui_heading "mychmod" "change directory permissions"
-    ui_ask "Directory"
-    dir=$UI_ANSWER
-    if [ ! -d "$dir" ]; then
-        ui_err "${dir} is not a directory"
+    local target="${1:-}" mode="${2:-}" rec_flag="" rc=0
+    ui_heading "mychmod" "change file or directory permissions"
+    if [ -z "$target" ]; then
+        ui_ask "File or directory" "$PWD" || return 1
+        target=$UI_ANSWER
+    fi
+    if [ ! -e "$target" ]; then
+        ui_err "${target} does not exist"
+        ui_gap
         return 1
     fi
+    if [ -d "$target" ]; then
+        rec_flag="-R"
+    fi
 
-    ui_ask "Permission, for example 755"
-    mode=$UI_ANSWER
+    if [ -z "$mode" ]; then
+        ui_ask "Permission mode (e.g. 755, 644, u+x)" "755" || return 1
+        mode=$UI_ANSWER
+    fi
     if [ -z "$mode" ]; then
         ui_err "no permission given"
+        ui_gap
         return 1
     fi
 
-    if ! ui_confirm "chmod -R ${mode} ${dir}?"; then
+    if ! ui_confirm "Run chmod ${rec_flag:+${rec_flag} }${mode} ${target}?"; then
         ui_note "nothing changed"
         ui_gap
         return 0
     fi
 
-    if ui_confirm "Use sudo?" n; then
-        ui_command "sudo chmod -R ${mode} ${dir}"
-        sudo chmod -R ${mode} ${dir}
+    ui_confirm "Use sudo?" n || rc=$?
+    if [ "$rc" -eq 130 ]; then
+        return 130
+    elif [ "$rc" -eq 0 ]; then
+        ui_command "sudo chmod ${rec_flag:+${rec_flag} }${mode} \"${target}\""
+        if sudo chmod ${rec_flag:+$rec_flag} "$mode" "$target"; then
+            ui_ok "permissions updated"
+        fi
     else
-        ui_command "chmod -R ${mode} ${dir}"
-        chmod -R ${mode} ${dir}
+        ui_command "chmod ${rec_flag:+${rec_flag} }${mode} \"${target}\""
+        if chmod ${rec_flag:+$rec_flag} "$mode" "$target"; then
+            ui_ok "permissions updated"
+        fi
     fi
     ui_gap
 }
 
-# chown 
+# chown
 mychown(){
-    local dir owner
-    ui_heading "mychown" "change directory owners"
-    ui_ask "Directory"
-    dir=$UI_ANSWER
-    if [ ! -d "$dir" ]; then
-        ui_err "${dir} is not a directory"
+    local target="${1:-}" owner="${2:-}" rec_flag="" rc=0
+    ui_heading "mychown" "change file or directory owners"
+    if [ -z "$target" ]; then
+        ui_ask "File or directory" "$PWD" || return 1
+        target=$UI_ANSWER
+    fi
+    if [ ! -e "$target" ]; then
+        ui_err "${target} does not exist"
+        ui_gap
         return 1
     fi
+    if [ -d "$target" ]; then
+        rec_flag="-R"
+    fi
 
-    ui_ask "New owner, user or user:group"
-    owner=$UI_ANSWER
+    if [ -z "$owner" ]; then
+        ui_ask "New owner (user or user:group)" "$(whoami)" || return 1
+        owner=$UI_ANSWER
+    fi
     if [ -z "$owner" ]; then
         ui_err "no owner given"
+        ui_gap
         return 1
     fi
 
-    if ! ui_confirm "chown -R ${owner} ${dir}?"; then
+    if ! ui_confirm "Run chown ${rec_flag:+${rec_flag} }${owner} ${target}?"; then
         ui_note "nothing changed"
         ui_gap
         return 0
     fi
 
-    if ui_confirm "Use sudo?" n; then
-        ui_command "sudo chown -R ${owner} ${dir}"
-        sudo chown -R ${owner} ${dir}
+    ui_confirm "Use sudo?" n || rc=$?
+    if [ "$rc" -eq 130 ]; then
+        return 130
+    elif [ "$rc" -eq 0 ]; then
+        ui_command "sudo chown ${rec_flag:+${rec_flag} }${owner} \"${target}\""
+        if sudo chown ${rec_flag:+$rec_flag} "$owner" "$target"; then
+            ui_ok "ownership updated"
+        fi
     else
-        ui_command "chown -R ${owner} ${dir}"
-        chown -R ${owner} ${dir}
+        ui_command "chown ${rec_flag:+${rec_flag} }${owner} \"${target}\""
+        if chown ${rec_flag:+$rec_flag} "$owner" "$target"; then
+            ui_ok "ownership updated"
+        fi
     fi
     ui_gap
 }
@@ -1127,25 +1676,108 @@ mypermission(){
 
 # >>> mygit >>>
 # some git config
-alias gita='git add'
+unalias gita gc gitps 2>/dev/null || true
+gita(){
+    local line st file items=() files=() i=0
+    if [ $# -gt 0 ]; then
+        git add "$@"
+        return
+    fi
+    if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+        ui_err "not inside a git repository"
+        ui_gap
+        return 1
+    fi
+    while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        st="${line:0:2}"
+        file="${line:3}"
+        items+=("${file}|${st}")
+        files+=("$file")
+    done <<< "$(git status --porcelain 2>/dev/null)"
+    if [ "${#items[@]}" -eq 0 ]; then
+        ui_ok "working tree is clean"
+        ui_gap
+        return 0
+    fi
+    ui_choose "gita" "select files to stage (space to toggle, a for all)" "${items[@]}" || return 1
+    if [ "$UI_PICK_COUNT" -eq 0 ]; then
+        return 0
+    fi
+    for file in "${files[@]}"; do
+        i=$((i + 1))
+        ui_picked "$i" || continue
+        git add -- "$file"
+    done
+    ui_ok "staged ${UI_PICK_COUNT} file(s)"
+    ui_gap
+}
 alias gitaa='git add .'
 alias gitb='git branch'
 gitc(){
-    ui_ask "Commit message"
-    if [ -z "$UI_ANSWER" ]; then
-        ui_err "empty commit message"
+    local msg="$*"
+    if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+        ui_err "not inside a git repository"
+        ui_gap
         return 1
     fi
-    git commit -m "$UI_ANSWER"
+    if git diff --cached --quiet 2>/dev/null; then
+        if [ -n "$(git status --porcelain 2>/dev/null)" ]; then
+            ui_warn "nothing staged yet"
+            if ui_confirm "Stage all changes with git add .?"; then
+                git add .
+            else
+                ui_note "stage files first with gita"
+                ui_gap
+                return 0
+            fi
+        else
+            ui_ok "nothing to commit, working tree clean"
+            ui_gap
+            return 0
+        fi
+    fi
+    if [ -z "$msg" ]; then
+        ui_ask "Commit message" || return 1
+        msg=$UI_ANSWER
+    fi
+    if [ -z "$msg" ]; then
+        ui_err "empty commit message"
+        ui_gap
+        return 1
+    fi
+    git commit -m "$msg"
 }
 alias gitl='git log'
 alias gitr='git reset'
-alias gc='git clone'
+gc(){
+    local repo
+    if [ $# -gt 0 ]; then
+        git clone "$@"
+        return
+    fi
+    ui_heading "gc" "clone a git repository"
+    ui_ask "Repository URL" || return 1
+    repo=$UI_ANSWER
+    if [ -z "$repo" ]; then
+        ui_err "no repository URL given"
+        ui_gap
+        return 1
+    fi
+    ui_command "git clone ${repo}"
+    ui_gap
+    git clone "$repo"
+}
 gitch(){
     local line items
     if [ -n "${1:-}" ]; then
         git checkout "$1"
         return
+    fi
+    if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+        ui_err "not inside a git repository"
+        ui_gap
+        return 1
     fi
     items=()
     while IFS= read -r line; do
@@ -1157,12 +1789,32 @@ gitch(){
     done <<< "$(git branch --no-color 2>/dev/null)"
     if [ "${#items[@]}" -eq 0 ]; then
         ui_err "no branches here"
+        ui_gap
         return 1
     fi
     ui_menu "gitch" "check out a branch" "${items[@]}" || return 1
     git checkout "$UI_CHOICE_NAME"
 }
-alias gitps='git push origin master'
+gitps(){
+    local branch
+    if [ $# -gt 0 ]; then
+        git push "$@"
+        return
+    fi
+    if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+        ui_err "not inside a git repository"
+        ui_gap
+        return 1
+    fi
+    branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null)
+    if [ -z "$branch" ] || [ "$branch" = "HEAD" ]; then
+        ui_err "detached HEAD; specify remote and branch explicitly"
+        ui_gap
+        return 1
+    fi
+    ui_command "git push origin ${branch}"
+    git push origin "$branch"
+}
 alias gitpl='git pull'
 alias gitst='git status'
 
@@ -1171,14 +1823,14 @@ mygit(){
     local footprint
     while :; do
         ui_menu "mygit" "git workflow shortcuts" \
-            "gita|git add" \
+            "gita|git add (interactive file picker)" \
             "gitaa|git add ." \
             "gitc|git commit" \
             "gitl|git log" \
             "gitr|git reset" \
             "gc|git clone" \
-            "gitch|git checkout" \
-            "gitps|git push origin master" \
+            "gitch|git checkout (branch picker)" \
+            "gitps|git push origin <current branch>" \
             "gitpl|git pull" \
             "gitst|git status" \
             "gitb|git branch" || return 1
@@ -1288,7 +1940,7 @@ cx_init(){
 # cx_ask_credentials: prompt for the endpoint and the API key into the
 # endpoint and key locals of cx_init; the last endpoint is offered again.
 cx_ask_credentials(){
-    ui_ask "API endpoint" "$endpoint"
+    ui_ask "API endpoint" "$endpoint" || return 1
     endpoint=$(printf '%s' "$UI_ANSWER" | sed 's#/*$##')
     case "$endpoint" in
         http://?*|https://?*) ;;
@@ -1298,9 +1950,8 @@ cx_ask_credentials(){
             ;;
     esac
 
-    printf '  %s%s%s %sAPI key%s %s(hidden)%s %s›%s ' "$UI_ACCENT" "$UI_G_POINTER" "$UI_RESET" "$UI_BOLD" "$UI_RESET" "$UI_MUTED" "$UI_RESET" "$UI_ACCENT" "$UI_RESET"
-    IFS= read -rs key
-    printf '\n'
+    ui_ask_secret "API key" || return 1
+    key=$UI_ANSWER
     if [ -z "$key" ]; then
         ui_err "no API key given"
         return 1
@@ -1313,8 +1964,9 @@ cx_ask_credentials(){
 cx_list_gpt_models(){
     local url="$1/models" response code
     CX_MODELS=""
-    ui_note "checking ${url}"
+    ui_spin_start "Checking ${url}"
     response=$(curl -sS --connect-timeout 10 --max-time 20 -H @- -w '\n%{http_code}' "$url" 2>/dev/null)
+    ui_spin_stop clear
     code=${response##*$'\n'}
     case "$code" in
         200) ;;
@@ -1398,21 +2050,26 @@ pi_init(){
 
     ui_ask "Base URL (include /v1 if required)" "https://ai.junbingao.com/v1" || return 1
     endpoint=$UI_ANSWER
-    printf '  %s%s%s %sAPI key%s %s(hidden)%s %s›%s ' "$UI_ACCENT" "$UI_G_POINTER" "$UI_RESET" "$UI_BOLD" "$UI_RESET" "$UI_MUTED" "$UI_RESET" "$UI_ACCENT" "$UI_RESET"
-    if ! IFS= read -rs key; then
-        printf '\n'
-        return 1
-    fi
-    printf '\n'
+    ui_ask_secret "API key" || return 1
+    key=$UI_ANSWER
     if [ -z "$key" ]; then
         ui_err "no API key given"
         return 1
     fi
 
-    ui_note "Reading models from the endpoint"
-    if ! model=$(pi_configure_endpoint "$dir" "$endpoint" 3<<< "$key"); then
+    local pi_err_file pi_err_msg
+    pi_err_file=$(mktemp "${TMPDIR:-/tmp}/gcr-pi-err.XXXXXX" 2>/dev/null || printf '%s' "${TMPDIR:-/tmp}/gcr_pi_err_$$")
+    ui_spin_start "Discovering models from ${endpoint}"
+    if ! model=$(pi_configure_endpoint "$dir" "$endpoint" 2>"$pi_err_file" 3<<< "$key"); then
+        ui_spin_stop err "Failed to configure Pi"
+        pi_err_msg=$(cat "$pi_err_file" 2>/dev/null)
+        command rm -f "$pi_err_file"
+        [ -n "$pi_err_msg" ] && ui_err "$pi_err_msg"
+        ui_gap
         return 1
     fi
+    command rm -f "$pi_err_file"
+    ui_spin_stop clear
     ui_ok "configured Pi in ${dir}"
     ui_field "Default model" "$model"
     ui_note "run pi to start; use /model to switch models"
@@ -1587,15 +2244,32 @@ icloudfix() {
 alias pcat='pygmentize -g'
 # open tensorboard with tb
 tb() {
-  if [ -n "$TensorboardPort" ]; then
-    tensorboard --logdir=./ --port="$TensorboardPort"
-  else
-    tensorboard --logdir=./
-  fi
+    local logdir="${1:-./}" port="${2:-${TensorboardPort:-}}"
+    if ! command -v tensorboard >/dev/null 2>&1; then
+        ui_err "tensorboard is not installed"
+        ui_note "run pipbase and select tensorboard"
+        ui_gap
+        return 1
+    fi
+    if [ -n "$port" ]; then
+        ui_command "tensorboard --logdir=${logdir} --port=${port}"
+        ui_gap
+        tensorboard --logdir="$logdir" --port="$port"
+    else
+        ui_command "tensorboard --logdir=${logdir}"
+        ui_gap
+        tensorboard --logdir="$logdir"
+    fi
 }
 # download files or folder
 download() {
     local entry items
+    if ! command -v tsz >/dev/null 2>&1; then
+        ui_err "tsz is not installed"
+        ui_note "run install_trzsz to install terminal file transfer"
+        ui_gap
+        return 1
+    fi
     if [ $# -ge 1 ]; then
         tsz -r "$@"
         return
@@ -1608,15 +2282,26 @@ download() {
             *) items+=("${entry}|file") ;;
         esac
     done <<< "$(command ls -1p 2>/dev/null)"
+    if [ "${#items[@]}" -eq 0 ]; then
+        ui_warn "current directory is empty"
+        ui_gap
+        return 0
+    fi
     ui_menu "download" "send something from $(pwd)" "${items[@]}" || return 1
     tsz -r "$UI_CHOICE_NAME"
 }
 
 # upload folder
 upload(){
+    if ! command -v trz >/dev/null 2>&1; then
+        ui_err "trz is not installed"
+        ui_note "run install_trzsz to install terminal file transfer"
+        ui_gap
+        return 1
+    fi
     ui_menu "upload" "send files to this session" \
         "files|Upload one or more files" \
-        "folders|Upload one or more folders"
+        "folders|Upload one or more folders" || return 1
     case "$UI_CHOICE" in
         1) trz ;;
         2) trz -r ;;
@@ -1629,58 +2314,90 @@ alias tsshd='tssh --dragfile'
 
 # VPN commands (only for Linux)
 startvpn(){
-    local all_port http_port https_port
+    local all_port="${1:-}" http_port="${2:-}" https_port="${3:-}"
     ui_heading "startvpn" "route this shell through a local proxy"
-    ui_ask "Socks5 port" "7891"
-    all_port=$UI_ANSWER
-    ui_ask "HTTP port" "7890"
-    http_port=$UI_ANSWER
-    ui_ask "HTTPS port" "7890"
-    https_port=$UI_ANSWER
+    if [ -z "$all_port" ]; then
+        ui_ask "Socks5 port" "7891" || return 1
+        all_port=$UI_ANSWER
+    fi
+    if [ -z "$http_port" ]; then
+        ui_ask "HTTP port" "7890" || return 1
+        http_port=$UI_ANSWER
+    fi
+    if [ -z "$https_port" ]; then
+        ui_ask "HTTPS port" "$http_port" || return 1
+        https_port=$UI_ANSWER
+    fi
+    if ! _gcr_valid_port "$all_port" || ! _gcr_valid_port "$http_port" || ! _gcr_valid_port "$https_port"; then
+        ui_err "invalid proxy port (expected 1-65535)"
+        ui_gap
+        return 1
+    fi
 
-    export ALL_PROXY=socks5://127.0.0.1:${all_port}
-    export http_proxy=http://127.0.0.1:${http_port}
-    export https_proxy=http://127.0.0.1:${https_port}
+    export ALL_PROXY="socks5://127.0.0.1:${all_port}"
+    export http_proxy="http://127.0.0.1:${http_port}"
+    export https_proxy="http://127.0.0.1:${https_port}"
 
     ui_gap
     ui_ok "proxy enabled for this shell"
     ui_field "ALL_PROXY" "$ALL_PROXY"
     ui_field "http_proxy" "$http_proxy"
     ui_field "https_proxy" "$https_proxy"
-    ui_note "check it with curl cip.cc, stop it with stopvpn"
+    ui_note "test with: curl cip.cc  ·  disable with: stopvpn"
     ui_gap
 }
-alias stopvpn='unset ALL_PROXY http_proxy https_proxy && ui_ok "proxy disabled for this shell"'
+unalias stopvpn 2>/dev/null || true
+stopvpn(){
+    unset ALL_PROXY http_proxy https_proxy
+    ui_ok "proxy disabled for this shell"
+}
 
 # a uniform function to view files with different formats
 uview(){
-    local filename=${1}
+    local filename="${1:-}"
     if [ -z "$filename" ]; then
-        ui_ask "File name"
+        ui_ask "File name" || return 1
         filename=$UI_ANSWER
     fi
 
-    if [ ! -f "${filename}" ]; then
+    if [ ! -f "$filename" ]; then
         ui_err "${filename} does not exist"
+        ui_gap
         return 1
     fi
 
-    case "${filename}" in
-        *.bam) samtools view ${filename} | less -S ;;
+    case "$filename" in
+        *.bam)
+            if ! command -v samtools >/dev/null 2>&1; then
+                ui_err "samtools is not installed"
+                ui_gap
+                return 1
+            fi
+            samtools view "$filename" | less -S
+            ;;
         *) ui_err "unsupported format, only .bam for now" ;;
     esac
 }
 
 # add to docker group
 dockeradd(){
-    local user
+    local user="${1:-}"
     ui_heading "dockeradd" "add a user to the docker group"
-    ui_ask "User" "$(whoami)"
-    user=$UI_ANSWER
+    if [ -z "$user" ]; then
+        ui_ask "User" "$(whoami)" || return 1
+        user=$UI_ANSWER
+    fi
+    if [ -z "$user" ]; then
+        ui_err "no user given"
+        ui_gap
+        return 1
+    fi
     ui_command "sudo gpasswd -a ${user} docker"
     ui_gap
-    sudo gpasswd -a $user docker
-    newgrp docker
+    if sudo gpasswd -a "$user" docker; then
+        ui_ok "added ${user} to docker group"
+        newgrp docker
+    fi
 }
 
 # <<< Others end <<<

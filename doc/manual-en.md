@@ -1,319 +1,349 @@
-[TOC]
+# GCR User Manual
 
-<h1 style="text-align: center;">📖 User Manual</h1>
+> **GCR — Make Your Shell More Powerful**  
+> Website: [https://gcr.junbingao.com](https://gcr.junbingao.com) · GitHub: [gaojunbin/GCR](https://github.com/gaojunbin/GCR)
 
-
+GCR is an all-in-one Zsh productivity suite and server toolkit built on Oh My Zsh and Powerlevel10k. It combines a keyboard-driven interactive TUI, real-time fuzzy filtering, multi-select batch installers, unified AI coding agent launchers, drag-and-drop terminal file transfer, trash-safe deletion, and 35+ one-click tool installers.
 
 ---
 
-## 🌟 Recommended and must-install
+## 1. One-Click Install
 
+Run a single command in your terminal:
 
+```sh
+curl -fsSL https://gcr.junbingao.com/install.sh | sh
+```
 
-####  🔥 **Tssh & trzsz** - ssh Login and terminal file transfer
+If the primary mirror is unreachable, install directly from GitHub:
 
-💡 **Function description**：
+```sh
+curl -fsSL https://raw.githubusercontent.com/gaojunbin/GCR/master/install_gcr.sh | sh
+```
 
-Trzsz tssh is a tool that reshapes the terminal ssh login method and the local-server file transfer method. The ultimate goal is to cooperate with the native ssh tool to achieve a more elegant and convenient server login, and at the same time give the terminal file visual transfer function.
+The installer automatically detects your environment and highlights the recommended target. On Linux, if `zsh` is already available, it offers to reuse it directly (skipping `sudo`, source compilation, and login-shell edits):
 
-•	**server login**：Tssh can list all available server details, and you can interactively search and select the server you need to connect to.
+| Target Environment | `GCR_TARGET` | Notes |
+| --- | --- | --- |
+| macOS | `macos` | Uses the built-in system Zsh |
+| Ubuntu / Debian (with sudo) | `ubuntu` | Reuses existing Zsh or installs via `apt` |
+| Ubuntu / Debian (no sudo) | `ubuntu-nosudo` | Compiles Zsh 5.9 into `~/zsh` without root |
+| NUS HPC / Medicine HPC | `hpc` | Builds Zsh without root and hooks `~/.bash_profile` |
+| NSCC Singapore | `nscc` | Builds Zsh while preserving Cray `module` support |
 
-•	**file transfer**：Support file/folder transfer in the terminal: 1. Local to server - drag and drop (what you see is what you get); 2. Server to local - download files/folders
+**Non-interactive / custom installation examples:**
 
-🔗 **Installation command**：
+```sh
+# Skip the menu by setting GCR_TARGET directly
+GCR_TARGET=nscc curl -fsSL https://gcr.junbingao.com/install.sh | sh
 
-```bash
-# Local computer (supports Mac OS, Ubuntu, Win, for more details please refer to https://github.com/trzsz/trzsz-ssh self-installation)
+# Reuse existing zsh without prompt (1 = reuse, 0 = install)
+GCR_TARGET=ubuntu GCR_SKIP_ZSH=1 curl -fsSL https://gcr.junbingao.com/install.sh | sh
+```
+
+Once finished, restart your terminal or run `exec zsh -l` to enter GCR.
+
+---
+
+## 2. Interactive TUI & Keybindings
+
+GCR is organized around two primary hubs so you never need to memorize dozens of command names:
+
+- **`ohmyshell`** — Daily shell enhancement hub (Utilities, Git, Conda, Pip, GPU, Permissions, Updates)
+- **`ohmytool`** — Categorized, searchable catalog of 35+ one-click tool and service installers
+
+All GCR menus share consistent keyboard shortcuts:
+
+| Key | Action |
+| --- | --- |
+| `↑` / `↓` or `j` / `k` | Move cursor up / down |
+| `PgUp` / `PgDn` or `g` / `G` | Page scroll / jump to top or bottom |
+| `1` - `9` | Instant jump (supports two digits for lists > 9 items) |
+| `/` | Live fuzzy search (multi-word match with live count) |
+| `Ctrl-U` / `Esc` (filtering) | Clear search query / exit filter mode |
+| `Space` / `Tab` (multi-select) | Toggle current item |
+| `a` (multi-select) | Toggle all visible items |
+| `Enter` | Confirm selection |
+| `q` / `Esc` | Go back to parent menu (redraws cleanly in place) or cancel |
+| `Ctrl-C` | Exit cleanly at any time with cursor restored |
+
+---
+
+## 3. Essential Stack (Recommended)
+
+After installing GCR, we strongly recommend setting up these five core workflows:
+
+### 3.1 AI Coding Agents (`install_aicoding` & `install_herdr`)
+
+Check versions, install, and update **Claude Code, Codex, Cursor CLI, Grok Build, Antigravity CLI, and Pi agent** from one screen, then launch them in fast bypass/YOLO mode (if missing, launchers offer to install them automatically):
+
+```sh
+# Check, install, or update all AI coding agents
+install_aicoding
+
+# Optional: install Herdr terminal runtime for coding agents
+install_herdr
+
+# Configure custom OpenAI-compatible endpoints & API keys (validates /models first)
+cx_init    # Configure Codex (~/.codex/config.toml & auth.json)
+pi_init    # Configure Pi and auto-discover available models (~/.pi/agent/)
+
+# Fast launchers
+cc         # Claude Code (--dangerously-skip-permissions)
+cx         # Codex (--dangerously-bypass-approvals-and-sandbox)
+cursor     # Cursor CLI (--yolo)
+google     # Antigravity CLI (--dangerously-skip-permissions)
+grok       # Grok Build (--yolo)
+pi         # Pi agent (use /model inside Pi to switch models)
+```
+
+### 3.2 Tssh & trzsz — Smart SSH Login & Terminal File Transfer
+
+Search and connect to grouped servers visually, drag files directly onto the terminal to upload, and use an interactive picker to download files back to your machine:
+
+```sh
+# Local machine
 install_tssh
 
-# remote server
+# Remote server
 install_trzsz
 ```
 
-🔗 **Usage**：
+Daily usage:
 
-```bash
-# Connect to server
-tssh
-
-# Upload files/folders
-upload # Or drag and drop directly
-
-# Download files/folders
-download File1 Folder2
+```sh
+tssh                        # Interactive searchable SSH login (with drag-and-drop upload)
+upload                      # Upload files or folders
+download                    # Interactive picker for current directory
+download file1 dir2         # Download specific files or folders directly
 ```
 
-⚠️ Description:
+Recommended `~/.ssh/config` template (100% compatible with native `ssh` and `listen`):
 
-•	Tssh supports mainstream operating systems (Mac OS, Ubuntu, Win), but the interactive interface may not be called in virtual machines or win subsystems without visual interfaces.
-
-•	Tssh is compatible with native ssh and supports rich custom configuration solutions, greatly improving efficiency and experience. Please refer to the [official website](https://github.com/trzsz/trzsz-ssh) to read detailed configuration rules. Here is a template for reference (compatible with native ssh) `~/.ssh/config`:
-
-```yaml
-# All servers forward port 59863 to the local machine (for use by the code command, another highly recommended feature)
-# All servers tssh supports drag and drop file upload
+```sshconfig
 Host *
-    RemoteForward 59863 127.0.0.1:52698
+    # Port forwarding for remote `code` editing
+    RemoteForward 52698 127.0.0.1:52698
     #!! EnableDragFile Yes
 
-# All servers starting with nscc are classified under the nus label and nscc label
 Host nscc*
     #!! GroupLabels NUS
     #!! GroupLabels NSCC
 
-# Log in node information and hide the server
 Host nscc
     HostName aspire2a.nus.edu.sg
-    User username
+    User your_username
     ServerAliveInterval 60
     PreferredAuthentications publickey
     IdentityFile ~/.ssh/nus/nscc
     #!! HideHost yes
 
-# Real login node (specify login to nus01 node)
-Host nscc-nus01  
+Host nscc-nus01
     HostName asp2a-login-nus01
-    User username
+    User your_username
     IdentityFile ~/.ssh/nus/nscc
     ProxyJump nscc
 ```
 
+### 3.3 Autojump & fzf — Instant Directory Navigation & Fuzzy Completion
 
-
-#### 🔥 **Autojump** - Quick directory jump
-
-💡 **Function description**：
-
-Autojump is an intelligent directory jumping tool that can quickly locate directories based on the frequency of directories you have visited. By learning your operating habits, it allows you to jump to commonly used paths by entering only part of the directory, greatly improving work efficiency.
-
-•	**Automatic learning path**：Directories with more visits will jump faster.
-
-•	**Minimalist commands**：Just j + the directory name you want to go to. The directory name does not need to be accurate. It supports fuzzy matching and does not need to find the path step by step.
-
-🔗 **Installation command**：
-```bash
-install_autojump
+```sh
+install_base    # Multi-select install: autojump, fzf, trzsz, safe-rm
 ```
 
-🔗 **Usage**：
+- `j <keyword>`: Learns directory frequency and jumps instantly with partial fuzzy names (e.g., `j gcr`)
+- Built-in `zsh-myincr` + `zsh-autosuggestions`: Case-insensitive, anywhere-substring command completion; press `→` to accept
 
-```bash
-j Any fuzzy keywords for where you want to go
-```
+### 3.4 safe-rm — Trash-Protected File Deletion
 
+Replaces destructive `rm` with a unified `del` command for both files and folders, storing deleted items safely in your trash bin:
 
-
-#### 🔥 **Saferm** - Safe delete file/folder
-
-💡 **Function description**：
-
-Saferm is a safe deletion tool that replaces the native rm. You don’t need to pay attention to whether you delete files or folders. del can delete them all and automatically put them into the designated recycle bin for easy retrieval, making it easy to delete files. More convenient and safer.
-
-•	**Easy to operate**：Whether it is a file or a folder, you can delete them all with just one command.
-
-•	**Safe and easy to recover**：del will be put into the designated recycle bin by default, and you can easily retrieve it in the recycle bin. When there are multiple files with the same name, the deletion time suffix will be automatically added, so all information is safe!
-
-•	**Smart space management**：In order to prevent the recycle bin from taking up too much disk space, del will check the file size when deleting. When the deleted file exceeds 10 G, you will be prompted whether to put it in the recycle bin. You can also use delf to manually delete permanently (delf is equivalent to native rm, but it also doesn’t matter whether it’s a file or a folder)
-
-•	**Easily empty the Recycle Bin**：empty_trash clears the recycle bin with one click and supports two modes: clear all contents of the recycle bin with one click and delete files older than 30 days.
-
-🔗 **Installation command**：
-
-```bash
+```sh
 install_safe_rm
 
-# Optional (recommended): Set the path to the recycle bin (recommended to store it in .zshrc)
-export SAFE_RM_TRASH=$HOME/.Trash
+del file_or_dir     # Move file or directory to trash (auto-timestamps duplicates; warns > 10GB)
+delf file_or_dir    # Permanently delete (equivalent to /bin/rm -rf)
+empty_trash         # View trash size and clear everything or items older than 30 days
 ```
 
-🔗 **Usage**：
+### 3.5 code (`discard-vim`) — Seamless Local & Remote Editing
 
-```bash
-# Delete files/folders (put in recycle bin)
-del 文件名/文件夹名
-# Delete files/folders (without putting them in the recycle bin)
-delf 文件名/文件夹名
-# Empty Recycle Bin
-empty_trash
-```
+Run `code config.yaml` on a remote server to open and edit it in your local VS Code or Sublime Text with automatic save-back synchronization:
 
-
-
-#### 🔥 **Code** - Terminal editor
-
-💡 **Function description**：
-
-Code is a rmate-based tool that allows you to edit code/files in the terminal more intuitively, thus eliminating VI/VIM. Suitable for situations when you want to lightly edit files but don't want to use vim.
-
-•	**Automatically identify local and server**：The code will automatically identify whether the current terminal is local or remote and enable the corresponding logic to let you edit the file.
-
-•	**Local file editing**：Code will directly use sublime text vs code to open the current file/folder, save and close it after editing. There is no need to search for and open the corresponding file in the editor, or use vim to edit in the terminal.
-
-•	**Server file editing**：Code will automatically synchronize the remote file to local temporary storage, and use local sublime text vs code to open the file. After editing, just save and close, and the code will automatically be synchronized to the server. The entire synchronization process does not require any user operation, and is the same process as editing local files.
-
-🔗 **Installation command**：
-
-```bash
-# server
+```sh
+# 1. On the remote server (follow the printed local SSH & editor plugin card)
 install_discard_vim
 
-# Modify the local configuration according to the server-side prompts, mainly including:
-# 1. Vscode/sublime plug-in (used to support rmate)
-# 2. tssh config port forwarding
+# 2. Daily usage (automatically detects local vs remote sessions)
+code filename
 ```
-
-🔗 **Usage**：
-
-```bash
-code FileName
-```
-
-
 
 ---
 
-## 📋 User Guide
+## 4. Complete `ohmyshell` Reference
 
-### 1. First time use
-   - After installing GCR, it is recommended to install tssh locally and improve the ssh config configuration for a better experience
-   - Read the recommended must-installs and install the features you are interested in (strongly recommended to install them all)
-   - Organize the environment configuration of the original shell, organize the environment variables that need to be retained into a new file, and source the file in ~/.zshrc
+Run `ohmyshell` for the interactive hub, or invoke any command directly.
 
-### 2. The Logic of GCR
+### 4.1 Daily Utilities (`mytool`)
 
-GCR is implemented based on oh-my-zsh, and customizes some functions of ohmyzsh, including terminal display themes, styles, activated plug-ins, etc., and enables automatic prompts and completion by default (fixes the bugs in the original version). In addition, the core functions mainly include GCR version management, ohmyshell, ohmytool.
+| Command | Args | Description |
+| --- | --- | --- |
+| `jp` | `[port]` | Launch Jupyter Lab (`--no-browser`) with port validation & busy-port warning |
+| `listen` | None | SSH port forwarding (`-L` local / `-R` remote / `-D` SOCKS5) with searchable `~/.ssh/config` host picker |
+| `listen_vpn` | `[host] [port]` | Forward a remote Clash dashboard locally with SSH host picker |
+| `pathadd` | `[dir]` | Add a directory to `PATH` (defaults to `$PWD`, applies immediately, optional deduplicated save to RC) |
+| `condainit` | `[path]` | Auto-detect local Conda installations, configure shell profile, and load immediately |
+| `sz` | `[path] [depth]` | Inspect mounted disks, sorted folder sizes, and accurate directory entry counts |
+| `download_googledrive` | `[url\|id]` | Download Google Drive files/folders via `gdown` (auto-detects folder URLs & share links) |
+| `vpstest` | None | Benchmark server CPU, disk, and network using NodeBench |
 
+### 4.2 Git Shortcuts (`mygit`)
 
+| Command | Args | Description |
+| --- | --- | --- |
+| `gita` | `[files...]` | Interactive multi-select file staging when called without args; passes through to `git add` otherwise |
+| `gitaa` | None | `git add .` |
+| `gitc` | `[message]` | Interactive commit (offers `git add .` if nothing is staged yet) |
+| `gitch` | `[branch]` | Interactive branch picker & checkout |
+| `gitps` | `[args...]` | Pushes the current branch to `origin` automatically (works on `main`, `master`, and feature branches) |
+| `gitpl` | None | `git pull` |
+| `gitst` | None | `git status` |
+| `gitb` | None | `git branch` |
+| `gitl` | `[args...]` | `git log` |
+| `gitr` | `[args...]` | `git reset` |
+| `gc` | `[url]` | `git clone` (prompts for URL when invoked without arguments) |
 
-The overall functional function follows the first, second and third grading standards. (As the version is updated, more first-level functions may be supported, but the logic of level-by-level calls will continue to be inherited)（⚠️Second-level functions are not yet implemented under ohmytool）
+### 4.3 Conda Environment Management (`myenv`)
 
-Second-level functions include various functional module functions subordinate to each first-level function, such as personalized functions for anaconda, pip and other modules; second-level functions can access all third-level functions;
+| Command | Args | Description |
+| --- | --- | --- |
+| `env` | `[name]` | Interactively pick and activate/deactivate a Conda environment |
+| `lenv` | None | List all Conda environments (`conda info -e`) |
+| `cenv` | `[name]` | Create a fresh environment (default Python 3.11 + Jupyter kernel registration) or clone an existing one |
+| `denv` | None | Interactively delete a Conda environment (protects `base` from accidental deletion) |
 
-Third-level functions include specific functional functions under each module to perform a specific function;
+### 4.4 Python Pip Management (`mypip`)
 
+| Command | Args | Description |
+| --- | --- | --- |
+| `pipset` | None | Switch pip index mirror (Tsinghua / Aliyun / Tencent / USTC / Official PyPI), displaying current index |
+| `pipbase` | None | Multi-select install of GCR helper packages (`pygments`, `gpustat`, `jupyterlab`, `tensorboard`, `woaigpu`, `gdown`, `shell-gpt`) |
+| `pipl` | `[pkg]` | List installed packages (`pip list`) or inspect a package (`pip show`) |
+| `pipi` | `[pkgs...]` | Auto-detects `requirements*.txt` in the current directory or prompts for package names |
+| `pipu` | `[pkgs...]` | Searchable multi-select uninstaller for installed pip packages |
 
+### 4.5 GPU & Permissions (`mygpu` / `mypermission`)
 
-Users only need to memorize one-level functions to access all gcr functions!
+| Command | Args | Description |
+| --- | --- | --- |
+| `gpu` | None | Real-time per-user GPU usage (`gpustat -i 0.2 -p`) |
+| `nvidia` | None | Real-time `watch -n 0.2 nvidia-smi` |
+| `pid` | None | List processes holding GPUs (`fuser -v /dev/nvidia*`) |
+| `gpus` | None | Print `CUDA_VISIBLE_DEVICES` for quick copy-paste |
+| `mychmod` | `[path] [mode]` | Interactive file or directory `chmod` (auto-applies `-R` only for directories, optional `sudo`) |
+| `mychown` | `[path] [owner]` | Interactive file or directory `chown` |
+| `passwd` | None | Change account password |
 
-### 3. Overview of GCR functions
+### 4.6 Standalone Utilities & Maintenance
 
-| L1 Function |                         Description                          |
-| :---------: | :----------------------------------------------------------: |
-|  ohmyshell  | gcr version management, an enhancement tool for common shell native operations |
-|  ohmytool   |        Install various tools/software with one click         |
-
-| L2 Function  |                    Description                     | Affiliated Function |
-| :----------: | :------------------------------------------------: | :-----------------: |
-|   myupdate   |                 Update gcr version                 |      ohmyshell      |
-|    mytool    |              Some common shell tools               |      ohmyshell      |
-|    mypip     |             Extensions for python pip              |      ohmyshell      |
-|    myenv     | Extensions for the anaconda management environment |      ohmyshell      |
-|    mygpu     |           Common commands for gpu users            |      ohmyshell      |
-| mypermission |   Manage user passwords, file permissions, etc.    |      ohmyshell      |
-|    mygit     |           Extensions for git operations            |      ohmyshell      |
-
-|   L2 Function   |                         Description                          | Affiliated Function |
-| :-------------: | :----------------------------------------------------------: | :-----------------: |
-| install_public  | One-click installation of commonly used tools, universal type |      ohmytool       |
-| install_private | [Unavailable] One-click installation of commonly used tools. The project is not intended to be open source at the beginning of development, so some functions involve privacy. This part is not available. It will be moved out of the gcr body and made into plug-ins later. Users can also import custom plug-in libraries. |      ohmytool       |
-
-
+| Command | Args | Description |
+| --- | --- | --- |
+| `myupdate` | `[--no-restart]` | Fetch, syntax-verify, and atomically update GCR from GitHub with rollback safety |
+| `gcr_repair_prompt` | None | Manually install/repair Powerlevel10k `gitstatusd` helper |
+| `show_GCR_info` | None | Display GCR banner and quick command reference |
+| `sc` | None | Reload your shell profile (`source ~/.zshrc`) |
+| `cl` | None | Clear terminal (`clear`) |
+| `l` | None | Launch `joshuto` terminal file browser (when installed) |
+| `pcat` | `<file>` | Syntax-highlighted file viewer (`pygmentize -g`) |
+| `tb` | `[logdir] [port]` | Launch TensorBoard |
+| `startvpn` / `stopvpn` | `[socks] [http] [https]` | Enable or disable proxy environment variables for the current shell |
+| `dockeradd` | `[user]` | Add a user to the `docker` group for rootless CLI usage |
+| `uview` | `[file.bam]` | Inspect `.bam` alignments via `samtools` |
+| `icloudfix` | None | macOS only: restart `bird` and `cloudd` to resolve stalled iCloud syncing |
 
 ---
 
-## 📚 Appendix (All Functions)
+## 5. Complete `ohmytool` Catalog
 
-|    L1     |      L2      |              L3               |                        Description                         | Need Params |                            Others                            |
-| :-------: | :----------: | :---------------------------: | :--------------------------------------------------------: | :---------: | :----------------------------------------------------------: |
-| ohmyshell |              |                               |                                                            |             |                                                              |
-|           |   myupdate   |           myupdate            |                     Update gcr version                     |     No      |                                                              |
-|           |              |                               |                                                            |             |                                                              |
-|           |    mytool    |              jp               |                   Open jupyter notebook                    |     No      |             need to install jupyter lab/notebook             |
-|           |              |            listen             |                    Ssh port forwarding                     |     No      |              Support multiple forwarding modes               |
-|           |              |            pathadd            |          Add an environment variable to the shell          |     No      |                                                              |
-|           |              |           condainit           |           Add conda initialization to the shell            |     No      | Equivalent to the part added to the shell by default when installing anaconda |
-|           |              |              sz               |                   View file/folder size                    |     No      | Supports viewing specific file/folder size, number of files or server hard disk space |
-|           |              |          listen_vpn           |             Controlling Server Side Clash VPN              |     No      |         Clash needs to be enabled on the server side         |
-|           |              |     download_googledrive      |              Download files from Google drive              |     No      |                 Requires gdown installation                  |
-|           |              |            vpstest            |                   Test server parameters                   |     No      |                 Common tools for testing vps                 |
-|           |              |                               |                                                            |             |                                                              |
-|           |    mypip     |            pipset             |                Set pip installation source                 |     No      |          Optional options: Tsinghua/Alibaba/Tencent          |
-|           |              |            pipbase            |            pip installs commonly used packages             |     No      | Optional (recommended to install all)：'pygments' 'gpustat' 'jupyterlab' 'tensorboard' 'woaigpu' 'gdown' 'shell-gpt' |
-|           |              |             pipl              |               pip to view installed packages               |     No      |                                                              |
-|           |              |             pipi              |                        pip install                         |             | If no parameters are given, pip install -r req*.txt will be run by default. |
-|           |              |             pipu              |                       pip uninstall                        |     Yes     |                                                              |
-|           |              |                               |                                                            |             |                                                              |
-|           |    myenv     |              env              |                 activate conda environment                 |   Option    | Without parameters, the activateable environment will be displayed and waiting for selection. With parameters, the target environment will be activated directly. |
-|           |              |             lenv              |        Show that the conda environment is installed        |     No      |                                                              |
-|           |              |             cenv              |               Create a new conda environment               |     No      |                                                              |
-|           |              |             denv              |            Delete an existing conda environment            |     No      |                                                              |
-|           |              |                               |                                                            |             |                                                              |
-|           |    mygpu     |              gpu              |            View user usage of GPU in real time             |     No      |                 need to pip install gpustat                  |
-|           |              |            nvidia             |                View gpu usage in real time                 |     No      |                          nvidia-smi                          |
-|           |              |              pid              |           View the pid of all gpu running tasks            |     No      |                        kill gpu tasks                        |
-|           |              |             gpus              | Display the command for the specified graphics card number |     No      |                                                              |
-|           |              |                               |                                                            |             |                                                              |
-|           | mypermission |            mychmod            |                         like chmod                         |     No      |                                                              |
-|           |              |            mychown            |                         like chown                         |     No      |                                                              |
-|           |              |            passwd             |                  Change account password                   |     No      |                                                              |
-|           |              |                               |                                                            |             |                                                              |
-|           |    mygit     |             gita              |                          git add                           |     Yes     |                                                              |
-|           |              |             gitaa             |                         git add .                          |     No      |                                                              |
-|           |              |             gitb              |                         git branch                         |     No      |                                                              |
-|           |              |             gitc              |                      like git commit                       |     No      |                                                              |
-|           |              |             gitl              |                          git log                           |     No      |                                                              |
-|           |              |              gc               |                         git clone                          |     No      |                                                              |
-|           |              |             gitst             |                         git status                         |     No      |                                                              |
-|           |              |                               |                                                            |             |                                                              |
-|           |   (Others)   |              sc               |                    source ${shell_file}                    |     No      |                      refresh shell env                       |
-|           |              |               l               |                          joshuto                           |     No      |                     If joshuto installed                     |
-|           |              |              cl               |                           clear                            |     No      |                                                              |
-|           |              |             pcat              |                       pygmentize -g                        |     Yes     |                                                              |
-|           |              |              tb               |                        tensorboard                         |     No      |                                                              |
-|           |              |        download/upload        |               Download/upload files/folders                |   Option    |                        rely on trzsz                         |
-|           |              |           icloudfix           | Run `killall bird`, then `killall cloudd` to help with stalled iCloud syncing | No | macOS only; no arguments; process errors remain visible |
-|           |              |           startvpn            |                      VPN for terminal                      |     No      |                        rely on clash                         |
-|           |              |            stopvpn            |                   close VPN for terminal                   |     No      |                                                              |
-|           |              |           dockeradd           |               Add user to docker user group                |     No      |                     need root permission                     |
-|           |              |              cc               |                Launch Claude Code in YOLO mode             |   Option    |          Offers to install the tool when it is missing          |
-|           |              |              cx               |      Launch Codex with approvals and sandbox bypassed      |   Option    |                                                              |
-|           |              |            cx_init            |     Write the Codex config for a custom endpoint and key   |     No      |              Checks the endpoint and key against /models first and writes nothing on failure; picks a random gpt model the key can use as the default; writes ~/.codex/config.toml and auth.json; offers to restart the app-server daemon so the new key takes effect              |
-|           |              |            pi_init            | Configure Pi with an OpenAI-compatible Base URL and API key | No | Discovers models via /models using Chat Completions; merges models.json, auth.json and settings.json in ~/.pi/agent (or PI_CODING_AGENT_DIR); preserves other providers and file symlinks |
-|           |              |            cursor             |              Launch Cursor CLI in YOLO mode                |   Option    |                                                              |
-|           |              |            google             |            Launch Antigravity CLI in YOLO mode             |   Option    |                                                              |
-|           |              |             grok              |              Launch Grok Build in YOLO mode                |   Option    |                                                              |
-|           |              |                               |                                                            |             |                                                              |
-| ohmytool  |              |                               |                                                            |             |                                                              |
-|           |  (None yet)  |         new_vps_help          |                             -                              |             |                                                              |
-|           |              |          install_vpn          |                             -                              |             |                                                              |
-|           |              |          install_xui          |                             -                              |             |                                                              |
-|           |              |        install_docker         |                       install docker                       |             |                                                              |
-|           |              |         install_trzsz         |           Support terminal file upload/download            |             |                         Recommend!!                          |
-|           |              |         install_tssh          |                        replace ssh                         |             |                         Recommend!!                          |
-|           |              |       install_spacevim        |                     make vim powerful                      |             |    Not recommend，recommended to use code instead of vim     |
-|           |              | install_server-administration |           Common tools for server administrators           |             |                                                              |
-|           |              |      install_nginxproxy       |                        install npm                         |             |                                                              |
-|           |              |        install_homeweb        |                             -                              |             |                                                              |
-|           |              |        install_newtab         |                             -                              |             |                                                              |
-|           |              |         install_deepl         |                             -                              |             |                                                              |
-|           |              |       install_cloudreve       |                             -                              |             |                                                              |
-|           |              |       install_overleaf        |                          overleaf                          |             |                                                              |
-|           |              |     install_serverstatus      |                  Server status monitoring                  |             |                                                              |
-|           |              |          install_frp          |                            frp                             |             |                                                              |
-|           |              |        install_chatgpt        |                     chatgpt api to web                     |             |                                                              |
-|           |              |      install_webmonitor       |                     Website monitoring                     |             |                                                              |
-|           |              |       install_vncdocker       |                            vpc                             |             |                                                              |
-|           |              |      install_qbittorrent      |                             -                              |             |                                                              |
-|           |              |       install_jellyfin        |                       jellyfin movie                       |             |                                                              |
-|           |              |         install_image         |                                                            |             |                                                              |
-|           |              |       install_samtools        |                           #TODO                            |             |                                                              |
-|           |              |       install_PBShelper       |                       PBS Assistant                        |             |               Recommend!! nscc/hpc good helper               |
-|           |              |     install_htop_wo_sudo      |     Install htop on a server without root permissions      |             |                                                              |
-|           |              |       install_autojump        |                       go to anywhere                       |             |                         Recommend!!                          |
-|           |              |          install_fzf          |               terminal command fuzzy search                |             |                                                              |
-|           |              |       install_copypaste       |                             -                              |             |                                                              |
-|           |              |        install_safe_rm        |                        safe delete                         |             |                         Recommend!!                          |
-|           |              |      install_discard_vim      |                discard vim and embrace code                |             |                         Recommend!!                          |
-|           |              |        install_joshuto        |                                                            |             |                                                              |
-|           |              |       install_aicoding        | AI coding agents: Claude Code, Codex, Cursor CLI, Grok Build, Antigravity CLI, [Pi agent](https://pi.dev/docs/latest) |             | Checks installs and vendor updates, then asks what to install or update; run pi after installation |
-|           |              |        install_herdr          | Install [Herdr](https://github.com/herdrdev/herdr), a terminal runtime for coding agents | No | Official Linux/macOS installer; defaults to ~/.local/bin, supports HERDR_INSTALL_DIR; run herdr after installation |
+Run `ohmytool` to browse all 10 categories or open **`all`** and press `/` to fuzzy-search every installer. Docker-based installers automatically support both `docker compose` (v2) and `docker-compose` (v1) without changing your working directory.
+
+| Category | Command | Description |
+| --- | --- | --- |
+| **AI Coding Tools** | `install_aicoding` | Check, install, and update Claude Code, Codex, Cursor CLI, Grok Build, Antigravity CLI, Pi agent |
+| | `install_herdr` | Install Herdr terminal runtime for coding agents |
+| **Essential Tools** | `install_base` | Multi-select install for `autojump`, `fzf`, `trzsz`, and `safe-rm` |
+| | `new_vps_help` | Step-by-step setup guide for freshly provisioned servers |
+| **Development Tools** | `install_discard_vim` | Install `rmate` to edit remote files using local VS Code / Sublime |
+| | `install_autojump` | Smart directory navigation (`j`) |
+| | `install_fzf` | Command-line fuzzy finder & interactive `cd` |
+| | `install_joshuto` | Modern Rust terminal file browser (`l`) |
+| | `install_spacevim` | Enhanced Vim / SpaceVim setup |
+| | `install_htop_wo_sudo` | Install `htop` without root permissions |
+| **Infrastructure** | `install_docker` | Install Docker Engine, Compose plugin, and optional NVIDIA Container Toolkit (Ubuntu) |
+| | `install_nginxproxy` | Deploy Nginx Proxy Manager (auto SSL & reverse proxy UI) |
+| | `install_frp` | Generate config and deploy FRP server (`frps`) or client (`frpc`) |
+| **Network & Proxy** | `install_vpn` | Deploy Clash proxy container (Linux) |
+| | `install_xui` | Deploy X-UI panel on overseas servers |
+| | `install_xrayr` | Deploy XrayR backend |
+| | `install_buildvpn` | Legacy Trojan installer (`install_xui` is recommended) |
+| **File Management** | `install_trzsz` | Install `trz` / `tsz` terminal file transfer |
+| | `install_tssh` | Install interactive SSH client with drag-and-drop transfer |
+| | `install_safe_rm` | Install trash-backed `del` / `delf` / `empty_trash` |
+| **Web Applications** | `install_homeweb` | Deploy HomeWeb personal homepage |
+| | `install_newtab` | Deploy NewTab browser start page |
+| | `install_deepl` | Deploy DeepL translation container |
+| | `install_chatgpt` | Deploy ChatGPT web interface |
+| **Storage & Media** | `install_cloudreve` | Deploy Cloudreve private cloud storage |
+| | `install_qbittorrent` | Deploy qBittorrent (Docker or Seedbox) |
+| | `install_jellyfin` | Deploy Jellyfin media server |
+| | `install_image` | Deploy Lsky-Pro image hosting |
+| **Productivity & Monitoring** | `install_overleaf` | Generate config and deploy Overleaf Community Edition |
+| | `install_copypaste` | Deploy MicroBin encrypted pastebin |
+| | `install_serverstatus` | Deploy Ward server status dashboard (port 4000) |
+| | `install_webmonitor` | Deploy WebMonitor uptime & change watcher |
+| | `install_vncdocker` | Deploy Ubuntu VNC web desktop |
+| **System & Research** | `install_PBShelper` | Install PBS cluster job helper for HPC / NSCC |
+| | `install_server-administration` | Install server administration toolkit |
+| | `install_samtools` | Install bioinformatics `samtools` via Conda, Homebrew, or APT |
+| | `install_colorls` | Install icon-enhanced `colorls` (requires Ruby >= 2.6) |
+
+---
+
+## 6. Configuration & Environment Variables
+
+Customize GCR by setting variables in `~/.zshrc` (keep personal environment variables in a separate file such as `~/.custom.zsh` and `source` it from `~/.zshrc`):
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `SHOW_GCR_INFO` | `false` | Set to `true` to display the GCR banner & reference on shell startup |
+| `CHECK_GCR_UPDATE` | `true` | Background non-blocking update checks; set to `false` to disable |
+| `AUTO_GCR_UPDATE` | `false` | Set to `true` to apply updates automatically in the background |
+| `SAFE_RM_TRASH` | `$HOME/.Trash` | Trash bin location for `safe-rm` |
+| `RmatePort` | `52698` | Reverse tunnel port used by remote `code` editing |
+| `JupyterPort` | *(prompts `8888`)* | Default port for `jp` |
+| `TensorboardPort` | *(unset)* | Default port for `tb` |
+| `GCR_NO_ANIM` | `0` | Set to `1` to disable logo sweep and spinner animations |
+| `NO_COLOR` | *(unset)* | Set to any value to disable ANSI colors |
+| `CODEX_HOME` | `$HOME/.codex` | Config directory written by `cx_init` |
+| `PI_CODING_AGENT_DIR` | `$HOME/.pi/agent` | Config directory written by `pi_init` |
+| `HERDR_INSTALL_DIR` | `$HOME/.local/bin` | Binary installation directory for `install_herdr` |
+
+---
+
+## 7. Troubleshooting & FAQ
+
+**Q1: Prompt icons show up as boxes or question marks.**  
+Install and select a **Nerd Font** (such as `MesloLGS NF` or `JetBrainsMono Nerd Font`) in your local terminal (iTerm2, Ghostty, WezTerm, Tabby, VS Code). Font files are also bundled in the `fonts/` directory of the GCR repository.
+
+**Q2: Git status is missing in the prompt after an offline install.**  
+GCR intentionally never blocks shell startup on network downloads. Once online, run:
+```sh
+gcr_repair_prompt
+```
+and restart your shell.
+
+**Q3: How do I migrate my previous `~/.bashrc` settings?**  
+Your original `~/.zshrc` (if any) is backed up at `~/.zshrc.gcr-backup`. Copy the `export` and `alias` lines you want to keep into `~/.custom.zsh` and append `source ~/.custom.zsh` to `~/.zshrc`.
+
+**Q4: Why is the project named GCR?**  
+The project began right after the author left Microsoft, where an internal cluster tool was called GCR — the name rolled off the tongue and stuck.

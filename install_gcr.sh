@@ -122,6 +122,10 @@ ui_init() {
         G_RADIO_OFF="◯"
         G_ARROW="→"
         G_BLOCK="█"
+        G_BOX_TL="╭"
+        G_BOX_BL="╰"
+        G_BOX_H="─"
+        G_BOX_V="│"
     else
         G_OK="ok"
         G_ERR="x"
@@ -133,6 +137,10 @@ ui_init() {
         G_RADIO_OFF="[ ]"
         G_ARROW="->"
         G_BLOCK="#"
+        G_BOX_TL="+"
+        G_BOX_BL="+"
+        G_BOX_H="-"
+        G_BOX_V="|"
     fi
 
     UI_COLS=$(tput cols 2>/dev/null || echo 80)
@@ -499,22 +507,27 @@ default_index() {
 }
 
 menu_draw() {
+    rec=$(default_index)
     i=1
     while [ "$i" -le 5 ]; do
         target_name "$i"
+        badge=""
+        if [ "$i" -eq "$rec" ]; then
+            badge=" ${C_OK}(detected)${C_RESET}"
+        fi
         if [ "$i" -eq "$1" ]; then
-            printf '  %s%s%s %s%s%s %s%s%s %s%-24s%s  %s%s%s\n' \
+            printf '  %s%s%s %s%s%s %s%s%s %s%-24s%s  %s%s%s%s\n' \
                 "$C_ACCENT" "$G_POINTER" "$C_RESET" \
                 "$C_BOLD$C_ACCENT" "$i" "$C_RESET" \
                 "$C_ACCENT" "$G_RADIO_ON" "$C_RESET" \
                 "$C_BOLD" "$TARGET_LABEL" "$C_RESET" \
-                "$C_MUTED" "$TARGET_HINT" "$C_RESET"
+                "$C_MUTED" "$TARGET_HINT" "$C_RESET" "$badge"
         else
-            printf '     %s%s%s %s%s%s %s%-24s%s  %s%s%s\n' \
+            printf '     %s%s%s %s%s%s %s%-24s%s  %s%s%s%s\n' \
                 "$C_MUTED" "$i" "$C_RESET" \
                 "$C_MUTED" "$G_RADIO_OFF" "$C_RESET" \
                 "$C_RESET" "$TARGET_LABEL" "$C_RESET" \
-                "$C_MUTED" "$TARGET_HINT" "$C_RESET"
+                "$C_MUTED" "$TARGET_HINT" "$C_RESET" "$badge"
         fi
         i=$((i + 1))
     done
@@ -813,7 +826,7 @@ install_zsh() {
             ;;
         nscc)
             build_zsh
-            append_profile 'export FPATH=$HOME/zsh/share/zsh/5.9/functions:$HOME/zsh/share/zsh/site-functions:/usr/local/share/zsh/site-functions:$HOME/.cache/oh-my-zsh/completions:$HOME/.oh-my-zsh/completions:$HOME/.oh-my-zsh/functions:$HOME/.oh-my-zsh/plugins/git:$HOME/.oh-my-zsh/plugins/extract:$HOME/.oh-my-zsh/plugins/autojump:$HOME/.oh-my-zsh/custom/plugins/zsh-syntax-highlighting:$HOME/.oh-my-zsh/custom/plugins/zsh-autosuggestions:$HOME/.oh-my-zsh/custom/plugins/zsh-myincr:$HOME/.oh-my-zsh/plugins/aliases:$HOME/.oh-my-zsh/plugins/docker:$HOME/.oh-my-zsh/plugins/docker-compos:$HOME/.oh-my-zsh/plugins/gitignore:$HOME/.oh-my-zsh/plugins/sud:$FPATH'
+            append_profile 'export FPATH=$HOME/zsh/share/zsh/5.9/functions:$HOME/zsh/share/zsh/site-functions:/usr/local/share/zsh/site-functions:$HOME/.cache/oh-my-zsh/completions:$HOME/.oh-my-zsh/completions:$HOME/.oh-my-zsh/functions:$HOME/.oh-my-zsh/plugins/git:$HOME/.oh-my-zsh/plugins/extract:$HOME/.oh-my-zsh/plugins/autojump:$HOME/.oh-my-zsh/custom/plugins/zsh-syntax-highlighting:$HOME/.oh-my-zsh/custom/plugins/zsh-autosuggestions:$HOME/.oh-my-zsh/custom/plugins/zsh-myincr:$HOME/.oh-my-zsh/plugins/aliases:$HOME/.oh-my-zsh/plugins/docker:$HOME/.oh-my-zsh/plugins/docker-compose:$HOME/.oh-my-zsh/plugins/gitignore:$HOME/.oh-my-zsh/plugins/sudo:$FPATH'
             append_profile 'export PATH=$HOME/zsh/bin:$PATH'
             append_profile 'export SHELL=$HOME/zsh/bin/zsh'
             append_profile '[ -f $HOME/zsh/bin/zsh ] && exec $HOME/zsh/bin/zsh -l'
@@ -880,23 +893,31 @@ finish() {
         restart_command="exec zsh -l"
     fi
 
+    box_line=""
+    bi=0
+    while [ "$bi" -lt 60 ]; do
+        box_line="${box_line}${G_BOX_H}"
+        bi=$((bi + 1))
+    done
+
     ui_gap
-    printf '  %s╭─%s %s%sGCR is installed and ready!%s\n' "$C_MUTED" "$C_RESET" "$C_BOLD$C_OK" "" "$C_RESET"
-    printf '  %s│%s\n' "$C_MUTED" "$C_RESET"
+    printf '  %s%s%s%s %s%sGCR is installed and ready!%s\n' "$C_MUTED" "$G_BOX_TL" "$G_BOX_H" "$C_RESET" "$C_BOLD$C_OK" "" "$C_RESET"
+    printf '  %s%s%s\n' "$C_MUTED" "$G_BOX_V" "$C_RESET"
     if [ "$SKIP_ZSH" = 1 ]; then
-        printf '  %s│%s  To start using GCR with your existing zsh, run:\n' "$C_MUTED" "$C_RESET"
+        printf '  %s%s%s  To start using GCR with your existing zsh, run:\n' "$C_MUTED" "$G_BOX_V" "$C_RESET"
     else
-        printf '  %s│%s  To start using GCR, restart your shell or run:\n' "$C_MUTED" "$C_RESET"
+        printf '  %s%s%s  To start using GCR, restart your shell or run:\n' "$C_MUTED" "$G_BOX_V" "$C_RESET"
     fi
-    printf '  %s│%s    %s%s%s\n' "$C_MUTED" "$C_RESET" "$C_BOLD$C_ACCENT" "$restart_command" "$C_RESET"
-    printf '  %s│%s\n' "$C_MUTED" "$C_RESET"
-    printf '  %s│%s  %sQuick start:%s\n' "$C_MUTED" "$C_RESET" "$C_BOLD" "$C_RESET"
-    printf '  %s│%s    %s·%s %s%-14s%s %s%s%s\n' "$C_MUTED" "$C_RESET" "$C_ACCENT" "$C_RESET" "$C_BOLD" "ohmyshell" "$C_RESET" "$C_MUTED" "Open GCR interactive command hub" "$C_RESET"
-    printf '  %s│%s    %s·%s %s%-14s%s %s%s%s\n' "$C_MUTED" "$C_RESET" "$C_ACCENT" "$C_RESET" "$C_BOLD" "mytool" "$C_RESET" "$C_MUTED" "Daily utilities (jupyter, proxy, disk...)" "$C_RESET"
-    printf '  %s│%s    %s·%s %s%-14s%s %s%s%s\n' "$C_MUTED" "$C_RESET" "$C_ACCENT" "$C_RESET" "$C_BOLD" "mygit" "$C_RESET" "$C_MUTED" "Git workflow shortcuts" "$C_RESET"
-    printf '  %s│%s\n' "$C_MUTED" "$C_RESET"
-    printf '  %s│%s  Docs: %s%s%s\n' "$C_MUTED" "$C_RESET" "$C_ACCENT" "$GCR_SITE" "$C_RESET"
-    printf '  %s╰─────────────────────────────────────────────────────────────%s\n' "$C_MUTED" "$C_RESET"
+    printf '  %s%s%s    %s%s%s\n' "$C_MUTED" "$G_BOX_V" "$C_RESET" "$C_BOLD$C_ACCENT" "$restart_command" "$C_RESET"
+    printf '  %s%s%s\n' "$C_MUTED" "$G_BOX_V" "$C_RESET"
+    printf '  %s%s%s  %sQuick start:%s\n' "$C_MUTED" "$G_BOX_V" "$C_RESET" "$C_BOLD" "$C_RESET"
+    printf '  %s%s%s    %s%s%s %s%-14s%s %s%s%s\n' "$C_MUTED" "$G_BOX_V" "$C_RESET" "$C_ACCENT" "$G_DOT" "$C_RESET" "$C_BOLD" "ohmyshell" "$C_RESET" "$C_MUTED" "Interactive shell command hub" "$C_RESET"
+    printf '  %s%s%s    %s%s%s %s%-14s%s %s%s%s\n' "$C_MUTED" "$G_BOX_V" "$C_RESET" "$C_ACCENT" "$G_DOT" "$C_RESET" "$C_BOLD" "ohmytool" "$C_RESET" "$C_MUTED" "One-click tool & AI agent installers" "$C_RESET"
+    printf '  %s%s%s    %s%s%s %s%-14s%s %s%s%s\n' "$C_MUTED" "$G_BOX_V" "$C_RESET" "$C_ACCENT" "$G_DOT" "$C_RESET" "$C_BOLD" "mytool" "$C_RESET" "$C_MUTED" "Daily utilities (jp, listen, sz, proxy...)" "$C_RESET"
+    printf '  %s%s%s    %s%s%s %s%-14s%s %s%s%s\n' "$C_MUTED" "$G_BOX_V" "$C_RESET" "$C_ACCENT" "$G_DOT" "$C_RESET" "$C_BOLD" "mygit" "$C_RESET" "$C_MUTED" "Git workflow shortcuts" "$C_RESET"
+    printf '  %s%s%s\n' "$C_MUTED" "$G_BOX_V" "$C_RESET"
+    printf '  %s%s%s  Docs: %s%s%s\n' "$C_MUTED" "$G_BOX_V" "$C_RESET" "$C_ACCENT" "$GCR_SITE" "$C_RESET"
+    printf '  %s%s%s%s\n' "$C_MUTED" "$G_BOX_BL" "$box_line" "$C_RESET"
     ui_gap
 }
 

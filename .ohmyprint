@@ -145,6 +145,8 @@ ui_init() {
     printf -v UI_BS '\b'
     printf -v UI_TAB '\t'
     printf -v UI_INT '\003'
+    printf -v UI_CTRL_U '\025'
+    printf -v UI_CTRL_W '\027'
 
     # How long to wait for the rest of an escape sequence: an arrow key arrives
     # whole, a bare escape is reported after this. zsh reads with a timeout in
@@ -359,14 +361,33 @@ ui_spin() {
     shift
     local cmd="$*"
 
+    local tmp_out tmp_status pid cmd_status err_tail err_line
+    UI_SPIN_ERR=""
+    tmp_out=$(mktemp 2>/dev/null || printf '%s' "${TMPDIR:-/tmp}/gcr_spin_$$")
+
     if ! ui_animate; then
         ui_step "$label"
-        if eval "$cmd" >/dev/null 2>&1; then
+        if ( eval "$cmd" ) >"$tmp_out" 2>&1; then
+            command rm -f "$tmp_out"
             ui_step_ok "$label"
             return 0
         else
+            cmd_status=$?
+            err_tail=$(tr '\r' '\n' < "$tmp_out" 2>/dev/null \
+                | sed "s/${UI_ESC}\[[0-9;]*[a-zA-Z]//g" \
+                | grep -v '^[[:space:]]*$' \
+                | tail -n 5)
+            UI_SPIN_ERR="$err_tail"
+            command rm -f "$tmp_out"
             ui_step_err "$label"
-            return 1
+            if [ -n "$err_tail" ]; then
+                while IFS= read -r err_line; do
+                    printf '    %s%s%s\n' "$UI_MUTED" "$err_line" "$UI_RESET"
+                done <<EOF
+$err_tail
+EOF
+            fi
+            return "$cmd_status"
         fi
     fi
 
@@ -374,8 +395,6 @@ ui_spin() {
         setopt localoptions nomonitor nonotify
     fi
 
-    local tmp_out tmp_status pid cmd_status
-    tmp_out=$(mktemp 2>/dev/null || printf '%s' "${TMPDIR:-/tmp}/gcr_spin_$$")
     tmp_status="$tmp_out.status"
     { ( eval "$cmd" ) >"$tmp_out" 2>&1; printf '%s' "$?" >"$tmp_status"; } &
     pid=$!
@@ -396,13 +415,26 @@ ui_spin() {
     esac
     trap - INT TERM
     printf '%s' "$UI_SHOW"
-    command rm -f "$tmp_out" "$tmp_status"
 
     if [ "$cmd_status" -eq 0 ]; then
+        command rm -f "$tmp_out" "$tmp_status"
         ui_step_ok "$label"
         return 0
     else
+        err_tail=$(tr '\r' '\n' < "$tmp_out" 2>/dev/null \
+            | sed "s/${UI_ESC}\[[0-9;]*[a-zA-Z]//g" \
+            | grep -v '^[[:space:]]*$' \
+            | tail -n 5)
+        UI_SPIN_ERR="$err_tail"
+        command rm -f "$tmp_out" "$tmp_status"
         ui_step_err "$label"
+        if [ -n "$err_tail" ]; then
+            while IFS= read -r err_line; do
+                printf '    %s%s%s\n' "$UI_MUTED" "$err_line" "$UI_RESET"
+            done <<EOF
+$err_tail
+EOF
+        fi
         return "$cmd_status"
     fi
 }
@@ -480,15 +512,16 @@ ui_badge() {
 ui_card() {
     local title="$1" subtitle="${2:-}"
     shift 2
-    local width=$((UI_COLS - 4))
+    local cols=$(ui_cols)
+    local width=$((cols - 4))
     if [ "$width" -gt 74 ]; then width=74; fi
     if [ "$width" -lt 36 ]; then width=36; fi
 
     local header=" $title "
-    if [ -n "$subtitle" ]; then
-        header=" $title  $subtitle "
-    fi
     local hlen=${#header}
+    if [ -n "$subtitle" ]; then
+        hlen=$((hlen + ${#subtitle} + 2))
+    fi
     local rem=$((width - hlen - 3))
     if [ "$rem" -lt 1 ]; then rem=1; fi
 
@@ -498,17 +531,26 @@ ui_card() {
         i=$((i + 1))
     done
 
-    printf '  %s%s%s%s%s%s%s%s%s\n' \
-        "$UI_MUTED" "$UI_G_BOX_TL" "$UI_G_BOX_H" "$UI_RESET" \
-        "$UI_BOLD$UI_ACCENT" "$header" "$UI_RESET" \
-        "$UI_MUTED" "$hr$UI_G_BOX_TR" "$UI_RESET"
+    if [ -n "$subtitle" ]; then
+        printf '  %s%s%s%s%s %s%s %s%s %s%s%s\n' \
+            "$UI_MUTED" "$UI_G_BOX_TL" "$UI_G_BOX_H" "$UI_RESET" \
+            "$UI_BOLD$UI_ACCENT" "$title" "$UI_RESET" \
+            "$UI_MUTED" "$subtitle" \
+            "$UI_MUTED" "$hr$UI_G_BOX_TR" "$UI_RESET"
+    else
+        printf '  %s%s%s%s%s%s%s%s%s\n' \
+            "$UI_MUTED" "$UI_G_BOX_TL" "$UI_G_BOX_H" "$UI_RESET" \
+            "$UI_BOLD$UI_ACCENT" "$header" "$UI_RESET" \
+            "$UI_MUTED" "$hr$UI_G_BOX_TR" "$UI_RESET"
+    fi
 
     local line
     for line in "$@"; do
         printf '  %s%s%s  %s\n' "$UI_MUTED" "$UI_G_BOX_V" "$UI_RESET" "$line"
     done
 
-    local bot="" i=0
+    local bot=""
+    i=0
     local bot_len=$((width - 2))
     while [ "$i" -lt "$bot_len" ]; do
         bot="${bot}${UI_G_BOX_H}"
@@ -698,23 +740,46 @@ ui_banner() {
 
 # ui_ask <label> [default] -> UI_ANSWER
 ui_ask() {
+    UI_ANSWER=""
     printf '  %s%s%s %s%s%s' "$UI_ACCENT" "$UI_G_POINTER" "$UI_RESET" "$UI_BOLD" "$1" "$UI_RESET"
     if [ -n "${2:-}" ]; then
         printf ' %s(%s)%s' "$UI_MUTED" "$2" "$UI_RESET"
     fi
-    printf ' %s›%s ' "$UI_ACCENT" "$UI_RESET"
-    IFS= read -r UI_ANSWER
+    printf ' %s%s%s ' "$UI_ACCENT" "$UI_G_POINT" "$UI_RESET"
+    if ! IFS= read -r UI_ANSWER; then
+        printf '\n'
+        UI_ANSWER=""
+        return 1
+    fi
     if [ -z "$UI_ANSWER" ]; then
         UI_ANSWER="${2:-}"
     fi
 }
 
-# ui_confirm <question> [y|n], returns 0 for yes.
+# ui_ask_secret <label> [hint] -> UI_ANSWER (input is hidden)
+ui_ask_secret() {
+    local hint="${2:-hidden}"
+    UI_ANSWER=""
+    printf '  %s%s%s %s%s%s %s(%s)%s %s%s%s ' \
+        "$UI_ACCENT" "$UI_G_POINTER" "$UI_RESET" \
+        "$UI_BOLD" "$1" "$UI_RESET" \
+        "$UI_MUTED" "$hint" "$UI_RESET" \
+        "$UI_ACCENT" "$UI_G_POINT" "$UI_RESET"
+    if ! IFS= read -rs UI_ANSWER; then
+        printf '\n'
+        UI_ANSWER=""
+        return 1
+    fi
+    printf '\n'
+}
+
+# ui_confirm <question> [y|n], returns 0 for yes, 1 for no, 130 for Ctrl-C.
 # In a terminal a single keypress answers: y, n, enter for the default, escape
 # or q for no. The answer is echoed so the transcript reads back naturally.
 # Without a terminal a whole line is read instead.
 ui_confirm() {
-    local default=${2:-y} answer=""
+    local default=${2:-y} answer="" cancelled=0
+    UI_CONFIRM_CANCELLED=0
     printf '  %s?%s %s%s%s ' "$UI_WARN" "$UI_RESET" "$UI_BOLD" "$1" "$UI_RESET"
     if [ "$default" = y ]; then
         printf '%s[%s%sY%s%s/n]%s ' "$UI_MUTED" "$UI_RESET" "$UI_ACCENT$UI_BOLD" "$UI_RESET" "$UI_MUTED" "$UI_RESET"
@@ -727,18 +792,26 @@ ui_confirm() {
         while ui_read_key; do
             case "$UI_KEY" in
                 y|Y) answer=y; break ;;
-                n|N|q|Q|"$UI_ESC"|"$UI_INT") answer=n; break ;;
+                "$UI_INT") cancelled=1; break ;;
+                n|N|q|Q|"$UI_ESC") answer=n; break ;;
                 ""|" "|"$UI_CR"|"$UI_LF") answer="$default"; break ;;
             esac
         done
         ui_keys_close
-        if [ "$answer" = y ]; then
+        if [ "$cancelled" = 1 ]; then
+            UI_CONFIRM_CANCELLED=1
+            printf '%scancelled%s\n' "$UI_MUTED" "$UI_RESET"
+            return 130
+        elif [ "$answer" = y ]; then
             printf '%syes%s\n' "$UI_ACCENT" "$UI_RESET"
         else
             printf '%sno%s\n' "$UI_MUTED" "$UI_RESET"
         fi
     else
-        IFS= read -r answer
+        if ! IFS= read -r answer; then
+            UI_CONFIRM_CANCELLED=1
+            return 130
+        fi
         if [ -z "$answer" ]; then
             answer="$default"
         fi
@@ -910,8 +983,8 @@ ui_menu_run() {
         setopt localoptions shwordsplit
     fi
 
-    ui_menu_measure "$@"
     UI_COLS=$(ui_cols)
+    ui_menu_measure "$@"
     rows=$(ui_rows)
     UI_MENU_HEIGHT=$((rows - 9))
     if [ "$UI_MENU_HEIGHT" -lt 3 ]; then
@@ -960,10 +1033,24 @@ ui_menu_run() {
                         UI_MENU_POS=1
                     fi
                     ;;
+                "$UI_CTRL_U")
+                    UI_MENU_QUERY=""
+                    UI_MENU_QUERY_LC=""
+                    ui_menu_filter
+                    UI_MENU_POS=1
+                    ;;
                 ""|"$UI_CR"|"$UI_LF") UI_MENU_DONE=1 ;;
                 "$UI_TAB") ui_menu_toggle ;;
                 "${UI_ESC}[A"|"${UI_ESC}OA") UI_MENU_POS=$((UI_MENU_POS - 1)) ;;
                 "${UI_ESC}[B"|"${UI_ESC}OB") UI_MENU_POS=$((UI_MENU_POS + 1)) ;;
+                "${UI_ESC}[5~")
+                    UI_MENU_POS=$((UI_MENU_POS - UI_MENU_HEIGHT))
+                    if [ "$UI_MENU_POS" -lt 1 ]; then UI_MENU_POS=1; fi
+                    ;;
+                "${UI_ESC}[6~")
+                    UI_MENU_POS=$((UI_MENU_POS + UI_MENU_HEIGHT))
+                    if [ "$UI_MENU_POS" -gt "$UI_MENU_VCOUNT" ]; then UI_MENU_POS=$UI_MENU_VCOUNT; fi
+                    ;;
                 "${UI_ESC}[H"|"${UI_ESC}[1~") UI_MENU_POS=1 ;;
                 "${UI_ESC}[F"|"${UI_ESC}[4~") UI_MENU_POS=$UI_MENU_VCOUNT ;;
                 "$UI_ESC"*|[[:cntrl:]]) ;;
@@ -978,6 +1065,14 @@ ui_menu_run() {
             case "$key" in
                 "${UI_ESC}[A"|"${UI_ESC}OA"|k) UI_MENU_POS=$((UI_MENU_POS - 1)) ;;
                 "${UI_ESC}[B"|"${UI_ESC}OB"|j) UI_MENU_POS=$((UI_MENU_POS + 1)) ;;
+                "${UI_ESC}[5~")
+                    UI_MENU_POS=$((UI_MENU_POS - UI_MENU_HEIGHT))
+                    if [ "$UI_MENU_POS" -lt 1 ]; then UI_MENU_POS=1; fi
+                    ;;
+                "${UI_ESC}[6~")
+                    UI_MENU_POS=$((UI_MENU_POS + UI_MENU_HEIGHT))
+                    if [ "$UI_MENU_POS" -gt "$UI_MENU_VCOUNT" ]; then UI_MENU_POS=$UI_MENU_VCOUNT; fi
+                    ;;
                 "${UI_ESC}[H"|"${UI_ESC}[1~"|g) UI_MENU_POS=1 ;;
                 "${UI_ESC}[F"|"${UI_ESC}[4~"|G) UI_MENU_POS=$UI_MENU_VCOUNT ;;
                 /) UI_MENU_FILTERING=1 ;;
@@ -1041,9 +1136,12 @@ ui_menu_abort() {
 
 # Column width of the names and the lowercase haystack used by the filter.
 ui_menu_measure() {
-    local item name hay=""
+    local item name hay="" maxw=32
     UI_MENU_COUNT=$#
     UI_MENU_NAMEW=10
+    if [ "${UI_COLS:-80}" -lt 68 ]; then
+        maxw=22
+    fi
     for item in "$@"; do
         name=${item%%|*}
         if [ "${#name}" -gt "$UI_MENU_NAMEW" ]; then
@@ -1051,8 +1149,8 @@ ui_menu_measure() {
         fi
         hay="${hay}${item}${UI_LF}"
     done
-    if [ "$UI_MENU_NAMEW" -gt 28 ]; then
-        UI_MENU_NAMEW=28
+    if [ "$UI_MENU_NAMEW" -gt "$maxw" ]; then
+        UI_MENU_NAMEW=$maxw
     fi
     UI_MENU_HAY=$(printf '%s' "$hay" | tr '[:upper:]|' '[:lower:] ')
 }
@@ -1241,8 +1339,22 @@ ui_hint() {
     done
 }
 
+ui_menu_picked_count() {
+    local idx c=0
+    for idx in $UI_MENU_PICKED; do
+        c=$((c + 1))
+    done
+    UI_MENU_PCOUNT=$c
+}
+
 ui_menu_hint() {
-    local move="${UI_G_UP}/${UI_G_DOWN}|move"
+    local move="${UI_G_UP}/${UI_G_DOWN}|move" picked_note=""
+    if [ "$UI_MENU_MODE" = multi ]; then
+        ui_menu_picked_count
+        if [ "$UI_MENU_PCOUNT" -gt 0 ]; then
+            picked_note="  ${UI_ACCENT}${UI_BOLD}${UI_MENU_PCOUNT} selected${UI_RESET}"
+        fi
+    fi
     if [ "$UI_MENU_FILTERING" = 1 ]; then
         if [ "$UI_MENU_MODE" = multi ]; then
             ui_hint "type|to filter" "$move" "tab|toggle" "enter|confirm" "esc|clear"
@@ -1254,6 +1366,7 @@ ui_menu_hint() {
     else
         ui_hint "$move" "1-${UI_MENU_COUNT}|pick" "/|filter" "enter|confirm" "q|quit"
     fi
+    UI_HINT="${UI_HINT}${picked_note}"
 }
 
 # ui_menu_row <index> <position> <name> <description> -> UI_ROW
@@ -1300,12 +1413,22 @@ ui_menu_row() {
         c_mark="$UI_ACCENT"
     fi
 
-    printf -v UI_ROW "  %s%s %s%2s%s %s%s%s %s%-${UI_MENU_NAMEW}s%s  %s%s%s" \
-        "$pointer" "$UI_RESET" \
-        "$c_num" "$idx" "$UI_RESET" \
-        "$c_mark" "$mark" "$UI_RESET" \
-        "$c_name" "$name" "$UI_RESET" \
-        "$c_desc" "$desc" "$UI_RESET"
+    ui_fit "$name" "$UI_MENU_NAMEW"
+    name=$UI_FIT
+    if [ -n "$desc" ]; then
+        printf -v UI_ROW "  %s%s %s%2s%s %s%s%s %s%-${UI_MENU_NAMEW}s%s  %s%s%s" \
+            "$pointer" "$UI_RESET" \
+            "$c_num" "$idx" "$UI_RESET" \
+            "$c_mark" "$mark" "$UI_RESET" \
+            "$c_name" "$name" "$UI_RESET" \
+            "$c_desc" "$desc" "$UI_RESET"
+    else
+        printf -v UI_ROW "  %s%s %s%2s%s %s%s%s %s%s%s" \
+            "$pointer" "$UI_RESET" \
+            "$c_num" "$idx" "$UI_RESET" \
+            "$c_mark" "$mark" "$UI_RESET" \
+            "$c_name" "$name" "$UI_RESET"
+    fi
 }
 
 # ui_menu_frame <items...>: build the whole frame and write it in one go.
@@ -1313,7 +1436,7 @@ ui_menu_frame() {
     local buf="" lines=0 i=0 pos=0 last item name desc descw
 
     if [ "$UI_MENU_FILTERING" = 1 ]; then
-        buf="${buf}  ${UI_ACCENT}/${UI_RESET} ${UI_BOLD}${UI_MENU_QUERY}${UI_RESET}${UI_REVERSE} ${UI_RESET}${UI_CLR}${UI_LF}"
+        buf="${buf}  ${UI_ACCENT}/${UI_RESET} ${UI_BOLD}${UI_MENU_QUERY}${UI_RESET}${UI_REVERSE} ${UI_RESET}  ${UI_MUTED}(${UI_MENU_VCOUNT}/${UI_MENU_COUNT})${UI_RESET}${UI_CLR}${UI_LF}"
         lines=$((lines + 1))
     fi
     if [ "$UI_MENU_TOP" -gt 1 ]; then
@@ -1338,7 +1461,11 @@ ui_menu_frame() {
         case "$item" in
             *"|"*) desc=${item#*|} ;;
         esac
-        ui_fit "$desc" "$descw"
+        if [ "$descw" -ge 4 ]; then
+            ui_fit "$desc" "$descw"
+        else
+            UI_FIT=""
+        fi
         ui_menu_row "$i" "$pos" "$name" "$UI_FIT"
         buf="${buf}${UI_ROW}${UI_CLR}${UI_LF}"
         lines=$((lines + 1))
@@ -1405,11 +1532,30 @@ ui_menu_summary() {
         i=$((i + 1))
         if [ "$i" -eq "$UI_CHOICE" ]; then
             UI_CHOICE_NAME=${item%%|*}
-            printf '  %s%s%s %s%s%s  %s%s%s %s%s%s\n\n' \
-                "$UI_OK" "$UI_G_OK" "$UI_RESET" \
-                "$UI_BOLD" "$UI_CHOICE_NAME" "$UI_RESET" \
-                "$UI_MUTED" "$UI_G_ARROW" "$UI_RESET" \
-                "$UI_MUTED" "${item#*|}" "$UI_RESET"
+            local sdesc=""
+            case "$item" in
+                *"|"*) sdesc=${item#*|} ;;
+            esac
+            if [ -n "$sdesc" ]; then
+                local smax=$(( $(ui_cols) - ${#UI_CHOICE_NAME} - 12 ))
+                if [ "$smax" -ge 8 ]; then
+                    ui_fit "$sdesc" "$smax"
+                    sdesc=$UI_FIT
+                else
+                    sdesc=""
+                fi
+            fi
+            if [ -n "$sdesc" ]; then
+                printf '  %s%s%s %s%s%s  %s%s%s %s%s%s\n\n' \
+                    "$UI_OK" "$UI_G_OK" "$UI_RESET" \
+                    "$UI_BOLD" "$UI_CHOICE_NAME" "$UI_RESET" \
+                    "$UI_MUTED" "$UI_G_ARROW" "$UI_RESET" \
+                    "$UI_MUTED" "$sdesc" "$UI_RESET"
+            else
+                printf '  %s%s%s %s%s%s\n\n' \
+                    "$UI_OK" "$UI_G_OK" "$UI_RESET" \
+                    "$UI_BOLD" "$UI_CHOICE_NAME" "$UI_RESET"
+            fi
             return 0
         fi
     done

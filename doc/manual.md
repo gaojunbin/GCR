@@ -1,320 +1,349 @@
-[TOC]
+# GCR 使用手册
 
-<h1 style="text-align: center;">📖 用户指南</h1>
+> **GCR — Make Your Shell More Powerful**  
+> 官方网站：[https://gcr.junbingao.com](https://gcr.junbingao.com) · GitHub：[gaojunbin/GCR](https://github.com/gaojunbin/GCR)
 
-
+GCR 是一套基于 Oh My Zsh 与 Powerlevel10k 深度定制的现代终端效率套件与服务器管理中心。它提供原生键盘交互菜单、实时模糊搜索、多选批量安装、AI 编程助手一站式管理、终端拖拽文件传输、安全回收站以及 35+ 一键安装工具，开箱即用。
 
 ---
 
-## 🌟 推荐必装
+## 1. 一键安装
 
+在终端中直接执行：
 
+```sh
+curl -fsSL https://gcr.junbingao.com/install.sh | sh
+```
 
-####  🔥 **Tssh & trzsz** - ssh登陆和终端文件传输
+如果官网镜像不可达，可直接从 GitHub 安装：
 
-💡 **功能描述**：
+```sh
+curl -fsSL https://raw.githubusercontent.com/gaojunbin/GCR/master/install_gcr.sh | sh
+```
 
-trzsz tssh 是重塑终端ssh登陆方式和本地-服务器文件传输方式的工具，最终目的是配合原生ssh工具实现更优雅便捷的服务器登陆，同时赋予终端文件可视化传输的功能。
+安装器会自动检测当前系统并高亮推荐选项，同时检测本机是否已有 `zsh`（可选择直接复用，跳过编译与 `sudo`）：
 
-•	**服务器登陆**：tssh即可列出所有可用服务器详情，可交互式搜索、选择需要连接的服务器。
+| 目标环境 | `GCR_TARGET` 值 | 说明 |
+| --- | --- | --- |
+| macOS | `macos` | 直接使用系统自带 Zsh |
+| Ubuntu / Debian (有 sudo) | `ubuntu` | 可选复用现有 Zsh 或通过 `apt` 安装 |
+| Ubuntu / Debian (无 sudo) | `ubuntu-nosudo` | 无 root 权限时自动源码编译 Zsh 5.9 到 `~/zsh` |
+| NUS HPC / Medicine HPC | `hpc` | 无 root 编译并写入 `~/.bash_profile` |
+| NSCC Singapore | `nscc` | 完整保留 Cray `module` 环境支持 |
 
-•	**文件传输**：支持在终端的文件/文件夹传输：1. 本地到服务器 - 拖拽（所见即所得）； 2. 服务器到本地  - download 文件/文件夹
+**无人值守 / 指定参数安装示例：**
 
-🔗 **安装命令**：
+```sh
+# 直接指定目标环境，跳过交互菜单
+GCR_TARGET=nscc curl -fsSL https://gcr.junbingao.com/install.sh | sh
 
-```bash
-# 本地电脑（支持MacOS, Ubuntu, Win，更多详情请参考https://github.com/trzsz/trzsz-ssh 自行安装)
+# 复用现有 Zsh（不触发 apt/编译/chsh）
+GCR_TARGET=ubuntu GCR_SKIP_ZSH=1 curl -fsSL https://gcr.junbingao.com/install.sh | sh
+```
+
+安装完成后，按提示重启终端或执行 `exec zsh -l` 即可进入 GCR。
+
+---
+
+## 2. 交互体验与快捷键
+
+GCR 采用清晰的双入口设计，无需死记硬背几十个命令名：
+
+- **`ohmyshell`**：日常 Shell 增强中心（工具箱、Git、Conda、Pip、GPU、权限、更新）
+- **`ohmytool`**：分类清晰、可全局模糊检索的一键软件安装目录（10 大分类、35+ 工具）
+
+所有 GCR 交互菜单统一支持以下快捷键：
+
+| 按键 | 功能 |
+| --- | --- |
+| `↑` / `↓` 或 `j` / `k` | 上下移动光标 |
+| `PgUp` / `PgDn` 或 `g` / `G` | 翻页 / 跳至顶部或底部 |
+| `1` - `9` | 数字快捷选中（超过 9 项支持连续输入两位数） |
+| `/` | 进入实时模糊搜索（支持多词匹配，显示匹配计数） |
+| `Ctrl-U` / `Esc`（搜索中） | 清空搜索词 / 退出搜索模式 |
+| `Space` / `Tab`（多选菜单） | 勾选或取消当前项 |
+| `a`（多选菜单） | 全选 / 取消全选当前可见项 |
+| `Enter` | 确认执行 |
+| `q` / `Esc` | 返回上一级菜单（原地无痕重绘）或取消 |
+| `Ctrl-C` | 随时干净退出，不残留乱码或隐藏光标 |
+
+---
+
+## 3. 推荐必装核心套件
+
+完成 GCR 安装后，强烈建议依次配置以下 5 组核心效率工具：
+
+### 3.1 AI 编程助手全家桶（`install_aicoding` & `install_herdr`）
+
+一站式检测版本、批量安装与更新 **Claude Code、Codex、Cursor CLI、Grok Build、Antigravity CLI、Pi agent**，并提供极速启动命令（自动跳过繁琐权限弹窗，未安装时自动询问安装）：
+
+```sh
+# 批量检测、安装或更新所有 AI 编程工具
+install_aicoding
+
+# 可选：安装 Herdr 终端 Agent 运行环境
+install_herdr
+
+# 配置自定义 OpenAI 兼容端点与 API Key（先校验 /models，通过后再写入）
+cx_init    # 配置 Codex (~/.codex/config.toml & auth.json)
+pi_init    # 配置 Pi 并自动发现可用模型 (~/.pi/agent/)
+
+# 极速启动
+cc         # Claude Code (--dangerously-skip-permissions)
+cx         # Codex (--dangerously-bypass-approvals-and-sandbox)
+cursor     # Cursor CLI (--yolo)
+google     # Antigravity CLI (--dangerously-skip-permissions)
+grok       # Grok Build (--yolo)
+pi         # Pi agent（使用 /model 随时切换模型）
+```
+
+### 3.2 Tssh & trzsz — 智能 SSH 集群登录与终端文件传输
+
+用可视化模糊检索取代死记 IP/别名，同时支持拖拽上传与交互式文件下载：
+
+```sh
+# 本地电脑安装 SSH 客户端
 install_tssh
 
-# 远程服务器
+# 远程服务器安装文件传输工具
 install_trzsz
 ```
 
-🔗 **使用方式**：
+常用操作：
 
-```bash
-# 连接服务器
-tssh
-
-# 上传文件/文件夹
-upload # 或者直接拖拽
-
-# 下载文件/文件夹
-download 文件1 文件夹2
+```sh
+tssh                        # 交互式搜索并登录服务器（支持拖拽文件上传）
+upload                      # 选择上传文件或文件夹
+download                    # 交互式选择当前目录文件/文件夹下载到本地
+download file1 dir2         # 直接指定文件/文件夹下载
 ```
 
-⚠️ 说明：
+推荐 `~/.ssh/config` 模板（完全兼容原生 SSH 与 `listen` 主机列表）：
 
-•	tssh支持主流操作系统(MacOS, Ubuntu, Win)，但是在无可视化界面的虚拟机、win子系统等情况下可能无法调用交互式界面。
-
-•	tssh在兼容原生ssh的同时支持丰富的自定义配置方案，大大提升效率和体验。可参阅[官网](https://github.com/trzsz/trzsz-ssh)阅读详细配置规则。这里提供一个模版供参考(兼容原生ssh) `~/.ssh/config`：
-
-```yaml
-# 所有服务器都转发端口59863到本地（供code命令使用，另一个非常推荐的功能）
-# 所有服务器tssh支持拖拽文件上传
+```sshconfig
 Host *
-    RemoteForward 59863 127.0.0.1:52698
+    # 配合 code 命令远程编辑文件
+    RemoteForward 52698 127.0.0.1:52698
     #!! EnableDragFile Yes
 
-# 所有nscc开头的服务器都分类到NUS标签和NSCC标签下
 Host nscc*
     #!! GroupLabels NUS
     #!! GroupLabels NSCC
 
-# 登陆节点信息，隐藏该服务器
 Host nscc
     HostName aspire2a.nus.edu.sg
-    User username
+    User your_username
     ServerAliveInterval 60
     PreferredAuthentications publickey
     IdentityFile ~/.ssh/nus/nscc
     #!! HideHost yes
 
-# 真正的登陆节点（指定登陆到nus01节点）
-Host nscc-nus01  
+Host nscc-nus01
     HostName asp2a-login-nus01
-    User username
+    User your_username
     IdentityFile ~/.ssh/nus/nscc
     ProxyJump nscc
 ```
 
+### 3.3 Autojump & fzf — 智能目录跳转与模糊搜索
 
-
-#### 🔥 **Autojump** - 快速目录跳转
-
-💡 **功能描述**：
-
-Autojump 是一款智能目录跳转工具，可以根据你访问过的目录频率来快速定位。它通过学习你的操作习惯，让你只需输入目录的一部分即可跳转至常用的路径，大幅提升工作效率。
-
-•	**自动学习路径**：访问次数越多的目录，跳转越快。
-
-•	**极简命令**：j + 你想去的目录名即可，目录名不需要很准确，支持模糊匹配，也不需要一步步寻找路径。
-
-🔗 **安装命令**：
-```bash
-install_autojump
+```sh
+install_base    # 一次多选安装 autojump、fzf、trzsz、safe-rm
 ```
 
-🔗 **使用方式**：
+- `j <关键词>`：自动学习访问频率，输入目录片段秒跳（如 `j gcr`）
+- 内置 `zsh-myincr` + `zsh-autosuggestions`：大小写不敏感、任意位置匹配的实时命令补全，按 `→` 采纳建议
 
-```bash
-j 你想去的地方的任意模糊关键词
-```
+### 3.4 safe-rm — 安全删除与回收站保护
 
+取代高危的原生 `rm`，删文件和删文件夹统一使用 `del`，误删可随时从回收站找回：
 
-
-#### 🔥 **Saferm** - 安全删除
-
-💡 **功能描述**：
-
-saferm 是一款安全删除工具，取代了原生的rm，无需关注删除的是文件还是文件夹，del可以统统删除，并且会自动放入指定的回收站中，轻松找回，让你删除文件变得更方便与安全。
-
-•	**操作方便**：无论是文件还是文件夹，只需要一个命令即可统统删除。
-
-•	**安全好找回**：del删除会默认放入指定的回收站，你可以在回收站中轻松找回。有多个同名文件时，会自动加上删除时间后缀，所有信息都安全无虞！
-
-•	**智能空间管理**：为了防止回收站占用你太大的磁盘空间，del 删除时会检查文件大小，删除文件超过10G时，会提示是否放入回收站，你也可以使用delf来进行手动永久删除（delf等同于原生rm，但是同样无需顾及是文件还是文件夹）
-
-•	**轻松清空回收站**：empty_trash一键清空回收站，支持两种模式：一键清空回收站全部内容 / 清空删除超过30天的文件。
-
-🔗 **安装命令**：
-
-```bash
+```sh
 install_safe_rm
 
-# 可选（建议）：设置回收站的路径(建议存放到.zshrc中)
-export SAFE_RM_TRASH=$HOME/.Trash
+del file_or_dir     # 安全移动到回收站（支持同名自动加时间戳，>10GB 自动提醒）
+delf file_or_dir    # 永久删除（等同于 /bin/rm -rf）
+empty_trash         # 查看回收站占用并交互式清空全部或 30 天前的文件
 ```
 
-🔗 **使用方式**：
+### 3.5 code（discard-vim）— 终端无缝远程编辑
 
-```bash
-# 删除文件/文件夹（放入回收站）
-del 文件名/文件夹名
-# 删除文件/文件夹（不放入回收站）
-delf 文件名/文件夹名
-# 清空回收站
-empty_trash
-```
+在远程服务器直接输入 `code config.yaml`，自动用本机 VS Code 或 Sublime 打开并实时同步保存，告别在服务器上痛苦折腾 Vim：
 
-
-
-#### 🔥 **Code** - 终端编辑器
-
-💡 **功能描述**：
-
-code 是一款基于rmate的工具，可以让你在终端更符合直觉地编辑代码/文件，从此弃用VI/VIM。适用于当你想轻度编辑文件但又不想使用vim的场景。
-
-•	**自动识别本地和服务器**：code会自动识别当前终端是在本地还是远程并启用相应的逻辑让你编辑文件。
-
-•	**本地文件编辑**：code会直接使用 sublime text/ vs code 打开当前文件/文件夹，编辑完成后保存并关闭即可。无需在编辑器内搜寻并打开相应的文件，也无需在终端内使用vim编辑。
-
-•	**服务器文件编辑**：code会自动同步远程文件到本地临时存储，并使用本地 sublime text/ vs code 打开该文件，编辑完成后保存并关闭即可，code会自动同步至服务器。整个过程的同步无需用户任何操作，就跟编辑本地文件一样的流程。
-
-🔗 **安装命令**：
-
-```bash
-# 服务器端
+```sh
+# 1. 服务器端执行（按卡片提示配置本地 ~/.ssh/config 与编辑器插件）
 install_discard_vim
 
-# 按照服务器端的提示修改本地配置，主要包括：
-# 1. vscode / sublime 插件 （用来支持rmate）
-# 2. tssh config端口转发
+# 2. 日常使用（本地/远程自动识别）
+code filename
 ```
-
-🔗 **使用方式**：
-
-```bash
-code 文件名
-```
-
-
 
 ---
 
-## 📋 使用指南
+## 4. `ohmyshell` 命令完整手册
 
-### 1. 初次使用
-   - 安装GCR后，建议本地安装tssh并完善ssh config配置以获取更好的体验
-   - 阅读推荐必装，并安装你感兴趣的功能（强烈建议都装）
-   - 整理原先shell的环境配置，将需要保留的环境变量整理到一个新的文件中，并在`~/.zshrc`中source该文件
+直接运行 `ohmyshell` 进入交互主菜单，或直接输入任意命令名调用。
 
-### 2. GCR使用逻辑
+### 4.1 日常工具 (`mytool`)
 
-GCR基于oh-my-zsh实现，定制化了ohmyzsh的部分功能，包括终端显示主题，样式，激活的插件等，默认开启自动提示和补全（修复了原版存在的bug）此外，核心功能主要包括GCR版本管理，ohmyshell, ohmytool。
+| 命令 | 参数 | 说明 |
+| --- | --- | --- |
+| `jp` | `[port]` | 启动 Jupyter Lab（无浏览器模式，自动检测端口占用） |
+| `listen` | 无 | SSH 端口转发（`-L` 本地 / `-R` 远程 / `-D` SOCKS5），支持从 `~/.ssh/config` 菜单检索主机 |
+| `listen_vpn` | `[host] [port]` | 转发远程 Clash 控制台到本地，同样支持 SSH 主机列表选择 |
+| `pathadd` | `[dir]` | 将目录加入 `PATH`（默认当前目录，立即生效且可选持久化写入，自动去重） |
+| `condainit` | `[path]` | 自动探测本机 Conda 安装路径并配置 Shell 初始化（自动去重并立即加载） |
+| `sz` | `[path] [depth]` | 查看磁盘占用、按大小排序目录体积，以及精准统计目录内文件/文件夹/软链接数量 |
+| `download_googledrive` | `[url\|id]` | 通过 `gdown` 下载 Google Drive 文件或文件夹（自动识别完整链接与文件夹 URL） |
+| `vpstest` | 无 | 使用 NodeBench 一键测试服务器性能与网络 |
 
+### 4.2 Git 工作流 (`mygit`)
 
+| 命令 | 参数 | 说明 |
+| --- | --- | --- |
+| `gita` | `[files...]` | 无参数时打开交互式多选列表勾选要暂存的文件；带参数等同 `git add` |
+| `gitaa` | 无 | `git add .` |
+| `gitc` | `[message]` | 交互式提交（若暂存区为空自动询问是否先 `git add .`） |
+| `gitch` | `[branch]` | 交互式搜索并切换本地分支 |
+| `gitps` | `[args...]` | 无参数时自动推送当前所在分支至 `origin`（兼容 `main`/`master`/特性分支） |
+| `gitpl` | 无 | `git pull` |
+| `gitst` | 无 | `git status` |
+| `gitb` | 无 | `git branch` |
+| `gitl` | `[args...]` | `git log` |
+| `gitr` | `[args...]` | `git reset` |
+| `gc` | `[url]` | 克隆仓库（无参数时交互输入仓库地址） |
 
-整体功能函数遵循一二三分级标准。（随着版本更新，可能支持更多一级函数，但是逐级调用的逻辑会继续传承）
+### 4.3 Conda 环境管理 (`myenv`)
 
-一级函数包括ohmyshell，ohmytool，一级函数可以访问所有二级函数；（⚠️ohmytool下暂未实现二级函数）
+| 命令 | 参数 | 说明 |
+| --- | --- | --- |
+| `env` | `[name]` | 交互式列表激活或退出 Conda 环境（带参数直接激活） |
+| `lenv` | 无 | 列出所有已安装的 Conda 环境 (`conda info -e`) |
+| `cenv` | `[name]` | 创建全新环境（默认 Python 3.11 + 自动注册 Jupyter Kernel）或克隆现有环境，创建后可直接激活 |
+| `denv` | 无 | 交互选择并二次确认删除指定 Conda 环境（内置保护防止误删 `base`） |
 
-二级函数包括各一级函数下属的各个功能模块函数，比如针对anaconda，pip等模块的个性化函数；二级函数可以访问所有三级函数；
+### 4.4 Python Pip 管理 (`mypip`)
 
-三级函数包括各个模块下的具体功能函数，执行某个具体功能；
+| 命令 | 参数 | 说明 |
+| --- | --- | --- |
+| `pipset` | 无 | 切换 Pip 镜像源（清华 / 阿里云 / 腾讯云 / 中科大 / 恢复官方 PyPI），顶部显示当前源 |
+| `pipbase` | 无 | 多选批量安装 GCR 常用 Python 包（`pygments`、`gpustat`、`jupyterlab`、`tensorboard`、`woaigpu`、`gdown`、`shell-gpt`） |
+| `pipl` | `[pkg]` | 无参数列出全部已安装包，带参数查看包详情 (`pip show`) |
+| `pipi` | `[pkgs...]` | 自动检测当前目录 `requirements*.txt` 并询问安装，或直接输入包名安装 |
+| `pipu` | `[pkgs...]` | 无参数时弹出可搜索的多选包列表批量卸载 |
 
+### 4.5 GPU 与权限管理 (`mygpu` / `mypermission`)
 
+| 命令 | 参数 | 说明 |
+| --- | --- | --- |
+| `gpu` | 无 | `gpustat -i 0.2 -p` 实时查看各用户 GPU 占用 |
+| `nvidia` | 无 | `watch -n 0.2 nvidia-smi` 实时监控显卡 |
+| `pid` | 无 | 查看占用 GPU 的进程 PID (`fuser -v /dev/nvidia*`) |
+| `gpus` | 无 | 输出 `CUDA_VISIBLE_DEVICES` 环境变量名便于快速复制 |
+| `mychmod` | `[path] [mode]` | 交互修改文件或目录权限（自动区分是否加 `-R` 及是否使用 `sudo`） |
+| `mychown` | `[path] [owner]` | 交互修改文件或目录所有者 |
+| `passwd` | 无 | 修改当前账户密码 |
 
-用户只需记忆一级函数，即可访问所有GCR功能函数！
+### 4.6 独立快捷命令与维护
 
-### 3. GCR 函数功能总览
-
-| 一级函数  |                 功能描述                 |
-| :-------: | :--------------------------------------: |
-| ohmyshell | GCR版本管理，shell常见原生操作的增强工具 |
-| ohmytool  |          一键安装各类工具/软件           |
-
-|   二级函数   |            功能            | 所属一级函数 |
-| :----------: | :------------------------: | :----------: |
-|   myupdate   |        更新GCR版本         |  ohmyshell   |
-|    mytool    |     一些shell常用工具      |  ohmyshell   |
-|    mypip     |    针对python pip的扩展    |  ohmyshell   |
-|    myenv     | 针对anaconda管理环境的扩展 |  ohmyshell   |
-|    mygpu     |   针对GPU用户的常用命令    |  ohmyshell   |
-| mypermission |  管理用户密码，文件权限等  |  ohmyshell   |
-|    mygit     |     针对git操作的扩展      |  ohmyshell   |
-
-|    二级函数     |                             功能                             | 所属一级函数 |
-| :-------------: | :----------------------------------------------------------: | :----------: |
-| install_public  |                   一键安装常用工具，通用型                   |   ohmytool   |
-| install_private | 【不可用】一键安装常用工具，项目开发之初不打算开源，因此部分功能涉及隐私，此部分不可用，后续会移出GCR本体并做成插件导入，同时支持用户导入自定义插件库 |   ohmytool   |
-
-
+| 命令 | 参数 | 说明 |
+| --- | --- | --- |
+| `myupdate` | `[--no-restart]` | 从 GitHub 拉取并原子更新 GCR（支持语法校验与失败自动回滚） |
+| `gcr_repair_prompt` | 无 | 手动修复/安装 Powerlevel10k `gitstatusd` 依赖 |
+| `show_GCR_info` | 无 | 展示 GCR Logo、版本信息与核心命令速查 |
+| `sc` | 无 | 立即重新加载 Shell 配置文件 (`source ~/.zshrc`) |
+| `cl` | 无 | 清屏 (`clear`) |
+| `l` | 无 | 若已安装 `joshuto` 则启动终端文件管理器 |
+| `pcat` | `<file>` | 语法高亮查看代码文件 (`pygmentize -g`) |
+| `tb` | `[logdir] [port]` | 启动 TensorBoard |
+| `startvpn` / `stopvpn` | `[socks] [http] [https]` | 一键开启/关闭当前终端的代理环境变量 |
+| `dockeradd` | `[user]` | 将用户加入 `docker` 用户组实现免 `sudo` 运行 Docker |
+| `uview` | `[file.bam]` | 使用 `samtools` 快捷查看 `.bam` 文件 |
+| `icloudfix` | 无 | macOS 专用：重启 `bird` 与 `cloudd` 解决 iCloud 同步卡死 |
 
 ---
 
-## 📚 附录（全部功能）
+## 5. `ohmytool` 一键安装目录
 
-| 一级函数  |   二级函数   |           三级函数            |            功能            |  参数  |                             说明                             |
-| :-------: | :----------: | :---------------------------: | :------------------------: | :----: | :----------------------------------------------------------: |
-| ohmyshell |              |                               |                            |        |                                                              |
-|           |   myupdate   |           myupdate            |        更新GCR版本         | 不需要 |                                                              |
-|           |              |                               |                            |        |                                                              |
-|           |    mytool    |              jp               |    打开jupyter notebook    | 不需要 |                 需要安装jupyter lab/notebook                 |
-|           |              |            listen             |        ssh 端口转发        | 不需要 |                       支持多种转发模式                       |
-|           |              |            pathadd            | 添加一个环境变量到shell中  | 不需要 |                                                              |
-|           |              |           condainit           |  添加conda初始化到shell中  | 不需要 |         等同于安装anaconda时候默认添加到shell的部分          |
-|           |              |              sz               |   查看文件/文件夹的大小    | 不需要 |   支持查看特定文件/文件夹大小，文件数量或者服务器硬盘空间    |
-|           |              |          listen_vpn           |   控制服务器端clash VPN    | 不需要 |                    需要服务器端开启clash                     |
-|           |              |     download_googledrive      |   从Google drive下载文件   | 不需要 |                        需要安装gdown                         |
-|           |              |            vpstest            |       测试服务器参数       | 不需要 |                       测试vps常用工具                        |
-|           |              |                               |                            |        |                                                              |
-|           |    mypip     |            pipset             |       设置pip安装源        | 不需要 |                    可选项: 清华/阿里/腾讯                    |
-|           |              |            pipbase            |      pip安装常用的包       | 不需要 | 可选项（推荐全部安装）：'pygments' 'gpustat' 'jupyterlab' 'tensorboard' 'woaigpu' 'gdown' 'shell-gpt' |
-|           |              |             pipl              |      pip查看安装的包       | 不需要 |                                                              |
-|           |              |             pipi              |          pip安装           |  可选  |          若不带参数默认运行pip install -r req*.txt           |
-|           |              |             pipu              |          pip卸载           |  需要  |                                                              |
-|           |              |                               |                            |        |                                                              |
-|           |    myenv     |              env              |       激活conda环境        |  可选  | 不带参数将展示可激活环境并等待选择，带参数则直接激活目标环境 |
-|           |              |             lenv              |    显示已安装conda环境     | 不需要 |                                                              |
-|           |              |             cenv              |     创建新的conda环境      | 不需要 |                                                              |
-|           |              |             denv              |  删除现有的某个conda环境   | 不需要 |                                                              |
-|           |              |                               |                            |        |                                                              |
-|           |    mygpu     |              gpu              | 实时查看GPU的用户使用情况  | 不需要 |                      需要pip安装gpustat                      |
-|           |              |            nvidia             |   实时查看GPU的使用情况    | 不需要 |                      实时查看nvidia-smi                      |
-|           |              |              pid              |  查看所有GPU运行任务的pid  | 不需要 |                       方便杀gpu死进程                        |
-|           |              |             gpus              |    显示指定显卡号的命令    | 不需要 |                                                              |
-|           |              |                               |                            |        |                                                              |
-|           | mypermission |            mychmod            |         魔改chmod          | 不需要 |                                                              |
-|           |              |            mychown            |         魔改chown          | 不需要 |                                                              |
-|           |              |            passwd             |        修改账号密码        | 不需要 |                                                              |
-|           |              |                               |                            |        |                                                              |
-|           |    mygit     |             gita              |          git add           |  需要  |                                                              |
-|           |              |             gitaa             |         git add .          | 不需要 |                                                              |
-|           |              |             gitb              |         git branch         | 不需要 |                                                              |
-|           |              |             gitc              |       魔改git commit       | 不需要 |                                                              |
-|           |              |             gitl              |          git log           | 不需要 |                                                              |
-|           |              |              gc               |         git clone          | 不需要 |                                                              |
-|           |              |             gitst             |         git status         | 不需要 |                                                              |
-|           |              |                               |                            |        |                                                              |
-|           |    (其他)    |              sc               |    source ${shell_file}    | 不需要 |                        刷新shell环境                         |
-|           |              |               l               |          joshuto           | 不需要 |               如果安装joshuto，l被joshuto取代                |
-|           |              |              cl               |           clear            | 不需要 |                                                              |
-|           |              |             pcat              |       pygmentize -g        |  需要  |                                                              |
-|           |              |              tb               |        tensorboard         | 不需要 |                                                              |
-|           |              |        download/upload        |    下载/上传文件/文件夹    |  可选  |                          依赖trzsz                           |
-|           |              |           startvpn            |         终端走代理         | 不需要 |                        需要开启clash                         |
-|           |              |            stopvpn            |        终端不走代理        | 不需要 |                                                              |
-|           |              |           dockeradd           |   加入用户到docker用户组   | 不需要 |                         需要root权限                         |
-|           |              |              cc               | 启动 Claude Code（YOLO 模式） |  可选  |                     未安装时询问并直接安装                     |
-|           |              |              cx               | 启动 Codex（跳过审批与沙箱） |  可选  |                                                              |
-|           |              |            cx_init            | 交互式生成 Codex 的接入端点与 API Key 配置 | 不需要 |             先请求 /models 校验端点与 Key，失败可重填且不写入；从可用 gpt 模型中随机选默认模型；写入 ~/.codex/config.toml 与 auth.json，并可重启 app-server daemon 使新 Key 生效             |
-|           |              |            pi_init            | Configure Pi with an OpenAI-compatible Base URL and API key | No | Discovers models via /models using Chat Completions; merges models.json, auth.json and settings.json in ~/.pi/agent (or PI_CODING_AGENT_DIR); preserves other providers and file symlinks |
-|           |              |            cursor             | 启动 Cursor CLI（YOLO 模式） |  可选  |                                                              |
-|           |              |            google             | 启动 Antigravity CLI（YOLO 模式） |  可选  |                                                              |
-|           |              |             grok              | 启动 Grok Build（YOLO 模式） |  可选  |                                                              |
-|           |              |                               |                            |        |                                                              |
-| ohmytool  |              |                               |                            |        |                                                              |
-|           |    (暂无)    |         new_vps_help          |             -              |        |                                                              |
-|           |              |          install_vpn          |             -              |        |                                                              |
-|           |              |          install_xui          |             -              |        |                                                              |
-|           |              |        install_docker         |         安装docker         |        |                                                              |
-|           |              |         install_trzsz         |   支持终端文件上传/下载    |        |                           推荐！！                           |
-|           |              |         install_tssh          |        替换原生ssh         |        |                           推荐！！                           |
-|           |              |       install_spacevim        |        安装超级vim         |        |                 不推荐，推荐使用code取代vim                  |
-|           |              | install_server-administration |    服务器管理员常用工具    |        |                                                              |
-|           |              |      install_nginxproxy       |        安装npm反代         |        |                                                              |
-|           |              |        install_homeweb        |             -              |        |                                                              |
-|           |              |        install_newtab         |             -              |        |                                                              |
-|           |              |         install_deepl         |             -              |        |                                                              |
-|           |              |       install_cloudreve       |             -              |        |                                                              |
-|           |              |       install_overleaf        |       overleaf开源版       |        |                                                              |
-|           |              |     install_serverstatus      |       服务器状态监控       |        |                                                              |
-|           |              |          install_frp          |        frp内网穿透         |        |                                                              |
-|           |              |        install_chatgpt        |       chatgpt网页版        |        |                                                              |
-|           |              |      install_webmonitor       |        网站监控爬虫        |        |                                                              |
-|           |              |       install_vncdocker       |      网页版vnc可视化       |        |                                                              |
-|           |              |      install_qbittorrent      |             -              |        |                                                              |
-|           |              |       install_jellyfin        |       jellyfin影视库       |        |                                                              |
-|           |              |         install_image         |          兰空图床          |        |                                                              |
-|           |              |       install_samtools        |           #TODO            |        |                                                              |
-|           |              |       install_PBShelper       |        PBS系统助手         |        |                     推荐！NSCC/HPC好帮手                     |
-|           |              |     install_htop_wo_sudo      | 无root权限的服务器安装htop |        |                                                              |
-|           |              |       install_autojump        |          自动跳转          |        |                           推荐！！                           |
-|           |              |          install_fzf          |    terminal命令模糊搜索    |        |                                                              |
-|           |              |       install_copypaste       |             -              |        |                                                              |
-|           |              |        install_safe_rm        |          安全删除          |        |                           推荐！！                           |
-|           |              |      install_discard_vim      |     丢弃vim，拥抱code      |        |                           推荐！！                           |
-|           |              |        install_joshuto        |     支持l查看文件系统      |        |                                                              |
-|           |              |       install_aicoding        | AI coding agents: Claude Code, Codex, Cursor CLI, Grok Build, Antigravity CLI, [Pi agent](https://pi.dev/docs/latest) |        | Checks installs and vendor updates, then asks what to install or update; run pi after installation |
-|           |              |        install_herdr          | Install [Herdr](https://github.com/herdrdev/herdr), a terminal runtime for coding agents | No | Official Linux/macOS installer; defaults to ~/.local/bin, supports HERDR_INSTALL_DIR; run herdr after installation |
+直接运行 `ohmytool` 即可按 10 大分类浏览，或进入 **`all`** 分类按 `/` 模糊检索任意安装器。所有 Docker 类工具自动兼容 `docker compose` (v2) 与 `docker-compose` (v1)，且不会改变你的当前工作目录。
+
+| 分类 | 命令 | 说明 |
+| --- | --- | --- |
+| **AI Coding Tools** | `install_aicoding` | 检测、安装与更新 Claude Code、Codex、Cursor CLI、Grok Build、Antigravity CLI、Pi agent |
+| | `install_herdr` | 安装 Herdr 编码 Agent 终端运行环境 |
+| **Essential Tools** | `install_base` | 多选一键安装 `autojump`、`fzf`、`trzsz`、`safe-rm` |
+| | `new_vps_help` | 新服务器初始化推荐顺序指南 |
+| **Development Tools** | `install_discard_vim` | 安装 `rmate`，在远程服务器用本地 VS Code / Sublime 编辑文件 |
+| | `install_autojump` | 安装智能目录跳转 `j` |
+| | `install_fzf` | 安装命令行模糊搜索与交互式 `cd` |
+| | `install_joshuto` | 安装 Rust 编写的现代终端文件管理器 (`l`) |
+| | `install_spacevim` | 安装增强版 Vim / SpaceVim |
+| | `install_htop_wo_sudo` | 无 root 权限安装 `htop` 进程监控 |
+| **Infrastructure** | `install_docker` | 安装 Docker Engine、Compose 插件与可选 NVIDIA GPU 工具包（Ubuntu） |
+| | `install_nginxproxy` | 部署 Nginx Proxy Manager（自动 SSL 证书与可视化反代） |
+| | `install_frp` | 交互生成配置并部署 FRP 服务端 (`frps`) 或客户端 (`frpc`) |
+| **Network & Proxy** | `install_vpn` | Docker 部署 Clash 代理服务（Linux） |
+| | `install_xui` | 海外服务器部署 X-UI 面板 |
+| | `install_xrayr` | 海外服务器部署 XrayR |
+| | `install_buildvpn` | 旧版 Trojan 脚本（推荐使用 `install_xui`） |
+| **File Management** | `install_trzsz` | 安装终端文件传输工具 (`trz` / `tsz`) |
+| | `install_tssh` | 安装支持分组检索与拖拽传输的 SSH 客户端 |
+| | `install_safe_rm` | 安装安全回收站 (`del` / `delf` / `empty_trash`) |
+| **Web Applications** | `install_homeweb` | 部署 HomeWeb 个人主页 |
+| | `install_newtab` | 部署 NewTab 浏览器起始页 |
+| | `install_deepl` | Docker 部署 DeepL 翻译服务 |
+| | `install_chatgpt` | 部署 ChatGPT Web 界面 |
+| **Storage & Media** | `install_cloudreve` | 部署 Cloudreve 私有云盘 |
+| | `install_qbittorrent` | 部署 qBittorrent（Docker 或 Seedbox） |
+| | `install_jellyfin` | 部署 Jellyfin 私人影视库 |
+| | `install_image` | 部署 Lsky-Pro 兰空图床 |
+| **Productivity & Monitoring** | `install_overleaf` | 一键生成配置部署开源 Overleaf 协作平台 |
+| | `install_copypaste` | 部署 MicroBin 加密文本分享服务 |
+| | `install_serverstatus` | 部署 Ward 单机状态监控面板（端口 4000） |
+| | `install_webmonitor` | 部署 WebMonitor 网页变动监控 |
+| | `install_vncdocker` | 部署网页版 Ubuntu VNC 远程桌面 |
+| **System & Research** | `install_PBShelper` | 安装 HPC / NSCC 集群 PBS 作业助手 |
+| | `install_server-administration` | 安装服务器管理员常用工具集 |
+| | `install_samtools` | 一键安装生信工具 `samtools`（支持 Conda / Homebrew / APT） |
+| | `install_colorls` | 安装图标高亮版 `ls`（需 Ruby >= 2.6） |
+
+---
+
+## 6. 个性化配置与环境变量
+
+你可以在 `~/.zshrc` 中设置以下变量来定制 GCR 行为（建议将个人环境变量集中写入独立文件如 `~/.myenv.zsh`，再在 `~/.zshrc` 中 `source ~/.myenv.zsh`）：
+
+| 变量名 | 默认值 | 说明 |
+| --- | --- | --- |
+| `SHOW_GCR_INFO` | `false` | 设为 `true` 时每次打开终端自动显示 GCR 欢迎信息与速查 |
+| `CHECK_GCR_UPDATE` | `true` | 后台静默检查更新（绝不阻塞终端启动）；设为 `false` 可关闭 |
+| `AUTO_GCR_UPDATE` | `false` | 设为 `true` 时检测到新版在后台自动静默升级 |
+| `SAFE_RM_TRASH` | `$HOME/.Trash` | `safe-rm` 回收站目录路径 |
+| `RmatePort` | `52698` | `code` 远程文件编辑转发端口 |
+| `JupyterPort` | 空（默认询问 `8888`） | `jp` 命令默认监听端口 |
+| `TensorboardPort` | 空 | `tb` 命令默认监听端口 |
+| `GCR_NO_ANIM` | `0` | 设为 `1` 关闭 Logo 扫光与加载动画 |
+| `NO_COLOR` | 空 | 设置任意非空值即可关闭全部终端彩色输出 |
+| `CODEX_HOME` | `$HOME/.codex` | `cx_init` 写入 Codex 配置的目录 |
+| `PI_CODING_AGENT_DIR` | `$HOME/.pi/agent` | `pi_init` 写入 Pi 配置的目录 |
+| `HERDR_INSTALL_DIR` | `$HOME/.local/bin` | `install_herdr` 安装目录 |
+
+---
+
+## 7. 常见问题
+
+**Q1：终端里的图标显示成方框或问号怎么办？**  
+请在本地终端（iTerm2、Ghostty、WezTerm、Tabby、VS Code 等）安装并启用任意 **Nerd Font**（推荐 `MesloLGS NF` 或 `JetBrainsMono Nerd Font`）。仓库内 `fonts/` 目录也附带了字体文件。
+
+**Q2：提示 Git 状态信息不可用，或离线安装后提示符缺少 Git 分支状态？**  
+为了保证弱网或离线时终端启动秒开，GCR 启动阶段绝不自动联网下载依赖。连网后手动运行一次：
+```sh
+gcr_repair_prompt
+```
+重启终端即可恢复完整 Powerlevel10k Git 提示符。
+
+**Q3：之前在 `~/.bashrc` 里配置了很多环境变量，安装 GCR 后如何迁移？**  
+原 `~/.zshrc` 备份保存在 `~/.zshrc.gcr-backup`。建议将原先 `~/.bashrc` 中自定义的 `export`、`alias` 整理进 `~/.custom.zsh`，然后在 `~/.zshrc` 末尾追加一行 `source ~/.custom.zsh`。
+
+**Q4：GCR 这个名字有什么含义？**  
+项目创立之初作者刚从微软离职，微软内部集群工具名为 GCR，念起来顺口便沿用了这个名字。
